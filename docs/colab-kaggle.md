@@ -1,6 +1,6 @@
 # BUSI в Colab и Kaggle
 
-В облачном ноутбуке запускайте код из корня клона. Для подготовки нужны NumPy, pandas и Pillow, для EDA — matplotlib, для загрузчика — совместимая пара PyTorch и torchvision. В Python-ядре с PyTorch проверьте зависимости. При отсутствии пакетов установите их в то же ядро:
+Для EDA запускайте код из корня клона. Для подготовки нужны NumPy, pandas и Pillow, для EDA — matplotlib, для загрузчика — совместимая пара PyTorch и torchvision. В Python-ядре с PyTorch проверьте зависимости. При отсутствии пакетов установите их в то же ядро:
 
 ```python
 %pip install numpy pandas pillow matplotlib torch torchvision
@@ -69,4 +69,39 @@ print(images.shape, preprocessing["classes"], preprocessing["split_sha256"])
 
 ## Обучение
 
-Откройте [ноутбук обучения](../notebooks/02_train_colab.ipynb) в Google Colab, выберите GPU T4, модель, seed и папку результатов на Drive. Ячейка данных скачивает BUSI через KaggleHub; для обучения достаточно самого ноутбука. Для проверки восстановления задайте одну эпоху на сессию, затем в новой сессии выберите `resume` и лимит 0. Режим `test` оценивает лучший checkpoint завершённого запуска. Параметры сравнения приведены в [плане экспериментов](baseline-experiment-plan.md).
+Загрузите [ноутбук обучения](../notebooks/02_train_colab.ipynb) в Google Colab и выберите GPU T4, модель и seed. Достаточно файла `.ipynb`. Выберите `storage=drive`, чтобы продолжать обучение между сессиями, или `runtime` для временного диска. Ячейки устанавливают зависимости и получают BUSI версии 1 через KaggleHub. Для распакованной копии можно указать `dataset.root`.
+
+Для проверки восстановления запустите одну эпоху, затем в новой сессии выберите `resume` и лимит 0. После завершения каждой пары модель × seed используйте `test` с теми же настройками. Когда готовы все девять результатов, запустите `report`. Таблицы и разбор ошибок будут в `reports/`. При прохождении порогов M1–M3 в `serving/` появится [версионированная модель](../serving/README.md). Правила сравнения описаны в [плане экспериментов](baseline-experiment-plan.md).
+
+Для командной строки установите пакеты из ячейки установки ноутбука в окружение с совместимыми PyTorch и torchvision. Запускайте из корня репозитория:
+
+```shell
+python scripts/run_experiment.py model=resnet18 training.seed=43 run.mode=resume paths.results_folder=artifacts/busi-experiments
+```
+
+## Серия экспериментов за одну сессию
+
+Загрузите [03_train_batch_colab.ipynb](../notebooks/03_train_batch_colab.ipynb) в Colab. В `EXPERIMENTS` уже есть по четыре запуска для Baseline CNN, ResNet‑18 и ViT Tiny с seed 42. Выберите `mode=run`, чтобы выполнить список. У каждого запуска свой `id`. Доступны пресеты `default`, `lower_lr`, `higher_decay` и `larger_batch`. Поля `lr`, `weight_decay` и `effective_batch` позволяют задать свои значения. Для сравнения гиперпараметров оставьте одинаковые модель, seed и лимит эпох.
+
+Ноутбук последовательно обучает список на общем split и сохраняет checkpoints по эпохам. Для продолжения с Drive откройте ноутбук с тем же списком и папкой результатов. Завершённые запуски будут пропущены. Для изменённой конфигурации укажите новый `id`.
+
+В конце скачивается `downloads/busi-batch.zip`. В нём есть `summary.csv` со статусами и validation-метриками, история для той же команды импорта MLflow и, при наличии завершённого запуска, ONNX лучшего кандидата. Режим `export` повторно собирает архив на CPU по сохранённым данным. Итоговый test проводится отдельно в одиночном ноутбуке.
+
+## История обучения в MLflow
+
+По умолчанию MLflow хранит параметры, метрики и артефакты в папке результатов Colab. Для прямой отправки укажите URL сервера, доступного из Colab, через `tracking.uri` или переменную `MLFLOW_TRACKING_URI`. При возобновлении используйте тот же сервер.
+
+Для переноса на ПК выберите `mode=export` и `export_kind=mlflow`. Параметр `mlflow_scope` выбирает текущую пару модель × seed (`run`) или все запуски с сохранёнными эпохами (`series`). ZIP загружается через браузер и сохраняется в `downloads/` в папке результатов.
+
+Из корня проекта импортируйте скачанный ZIP и откройте интерфейс MLflow:
+
+```shell
+uv run --with mlflow==3.10.1 python scripts/import_mlflow.py "/path/to/busi-mlflow-series.zip"
+uv run --with mlflow==3.10.1 mlflow ui --backend-store-uri sqlite:///artifacts/imported-mlflow/mlflow.db
+```
+
+Параметр `--tracking-uri` команды импорта выбирает существующий сервер. Повторный импорт дополняет тот же run и сохраняет номера эпох.
+
+## ONNX для локального приложения
+
+Выберите `mode=export` и `export_kind=inference`. `inference_source=selected` скачивает финальную модель из `report`, если та прошла M1–M3. `inference_source=run` скачивает лучший checkpoint завершённой пары модель × seed в формате ONNX с пометкой кандидата. Экспорт работает на CPU по сохранённым файлам. Распаковка и пример локального вызова описаны в [serving](../serving/README.md).
