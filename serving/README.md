@@ -1,6 +1,20 @@
 # API инференса
 
-## Запуск в WSL
+## Запуск через Docker Compose
+
+Подготовьте артефакт и запустите API из корня проекта.
+
+```sh
+make prepare-model
+make up
+curl --fail http://127.0.0.1:8000/health
+curl --fail-with-body -F 'file=@scan.png' http://127.0.0.1:8000/api/v1/predict
+make down
+```
+
+`make up` открывает API на `127.0.0.1:8000` после успешной загрузки модели. Стек API использует отдельный Compose-проект от MLflow. Если порт 8000 занят, задайте другой через `SERVING_PORT`, например `SERVING_PORT=18000 make up`.
+
+## Запуск Uvicorn в WSL
 
 Команды запускаются из корня проекта.
 

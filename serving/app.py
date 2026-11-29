@@ -38,6 +38,10 @@ def create_app(config_path: Path | str = DEFAULT_CONFIG_PATH) -> FastAPI:
 
     app = FastAPI(title="BUSI Inference API", lifespan=lifespan)
 
+    @app.get("/health")
+    def health() -> dict[str, str]:
+        return {"status": "ok"}
+
     @app.post(
         "/api/v1/predict",
         response_model=PredictionResponse,

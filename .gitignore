@@ -1,4 +1,7 @@
 .venv/
+.venv-training/
+.coverage
+coverage.xml
 __pycache__/
 .ipynb_checkpoints/
 data/busi/
