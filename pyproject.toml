@@ -10,6 +10,10 @@ dependencies = [
     "dvc",
     "dvc-s3",
     "kagglehub",
+    "fastapi>=0.165.0",
+    "uvicorn>=0.55.0",
+    "python-multipart>=0.0.34",
+    "pydantic>=2.14.3",
 ]
 
 [tool.uv]
@@ -24,6 +28,7 @@ select = ["E4", "E7", "E9", "F", "I"]
 
 [dependency-groups]
 dev = [
+    "httpx>=0.29.0",
     "pre-commit>=4.7.0",
     "ruff>=0.17.5",
 ]

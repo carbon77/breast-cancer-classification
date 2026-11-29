@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 RUN := uv run --locked
-.PHONY: help install pull push download prepare test verify-dvc clean clean-preview
+.PHONY: help install pull push download prepare prepare-model test verify-dvc clean clean-preview
 
 help:
 	@$(info Usage: make [target])
@@ -11,6 +11,7 @@ help:
 	@$(info   push           Upload the BUSI dataset to DVC (Yandex Object Storage, S3))
 	@$(info   download       Download BUSI from Kaggle and prepare the dataset)
 	@$(info   prepare        Prepare the local BUSI dataset and generated artifacts)
+	@$(info   prepare-model  Restore and unpack the ONNX serving artifact)
 	@$(info )
 	@$(info Validation:)
 	@$(info   test           Run the unit test suite)
@@ -39,6 +40,10 @@ download:
 
 prepare:
 	$(RUN) python -m busi.prepare
+
+prepare-model:
+	$(RUN) dvc pull exports/busi-batch.zip.dvc
+	$(RUN) python -m serving.prepare_model exports/busi-batch.zip
 
 test:
 	$(RUN) python -m unittest discover -s tests

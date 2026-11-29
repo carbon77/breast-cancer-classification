@@ -1,12 +1,33 @@
 # API инференса
 
+## Запуск в WSL
+
+Команды запускаются из корня проекта.
+
+```bash
+make prepare-model
+uv run --locked uvicorn serving.app:app
+```
+
+Команда `make prepare-model` восстанавливает `exports/busi-batch.zip` через DVC и извлекает из него конфигурацию, манифест и ONNX в `artifacts/local-inference/serving/`. Для скачивания используйте [настройки доступа к DVC](../README.md#dvc). Архив содержит модель-кандидат, выбранную по validation.
+
+Передайте PNG в поле `file` с помощью `curl`.
+
+```bash
+curl --fail-with-body -F 'file=@scan.png' http://127.0.0.1:8000/api/v1/predict
+```
+
+Ответ содержит `predicted_class`, `probabilities` и `model_version`. Сервис загружает модель один раз при запуске. Если артефакт отсутствует или не проходит проверку, запуск завершится с ошибкой.
+
+## Подготовка другого экспорта
+
 В [02_train_colab.ipynb](../notebooks/02_train_colab.ipynb) выберите `mode=export`, `export_kind=inference` и источник. `selected` берёт итоговую модель из `report`. `run` берёт модель и seed завершённого запуска и помечает манифест как кандидат.
 
 Распакуйте скачанный ZIP в `artifacts/local-inference/`. Из архива получится `serving/config.json` и папка `serving/models/<model_version>/` с ONNX и манифестом. Сохраните эту структуру путей.
 
 Архив `busi-batch.zip` из [03_train_batch_colab.ipynb](../notebooks/03_train_batch_colab.ipynb) использует те же пути. Он содержит одного кандидата, выбранного по validation среди завершённых запусков.
 
-Создайте экземпляр `BusiPredictor` один раз при старте backend. Он проверит манифест и SHA-256 файла ONNX, затем загрузит модель в ONNX Runtime на CPU.
+Для локальной проверки артефакта можно напрямую вызвать `BusiPredictor`. Он проверяет манифест и SHA-256 файла ONNX и загружает модель в ONNX Runtime на CPU.
 
 ```python
 from PIL import Image
