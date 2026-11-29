@@ -1,0 +1,6 @@
+outs:
+- md5: 51bbcc02dd7fd7dc2444cfb612f0a9cd
+  size: 21309278
+  isexec: true
+  hash: md5
+  path: busi-batch.zip

@@ -87,6 +87,35 @@ python scripts/run_experiment.py model=resnet18 training.seed=43 run.mode=resume
 
 В конце скачивается `downloads/busi-batch.zip`. В нём есть `summary.csv` со статусами и validation-метриками, история для той же команды импорта MLflow и, при наличии завершённого запуска, ONNX лучшего кандидата. Режим `export` повторно собирает архив на CPU по сохранённым данным. Итоговый test проводится отдельно в одиночном ноутбуке.
 
+### Локальный просмотр batch-экспериментов
+
+После скачивания из Colab поместите `busi-batch.zip` в `exports/` в корне проекта. Чтобы версионировать экспорт, выполните:
+
+```powershell
+uv run --locked dvc add exports/busi-batch.zip
+git add exports/busi-batch.zip.dvc exports/.gitignore
+uv run --locked dvc push exports/busi-batch.zip.dvc
+```
+
+Коммит с `.dvc`-указателем позволяет восстановить ZIP из хранилища `storage`. Настройка доступа описана в [разделе DVC](../README.md#dvc).
+
+```powershell
+uv run --locked dvc pull exports/busi-batch.zip.dvc
+```
+
+Для хранения на одном компьютере добавьте `-r local` к обеим командам `dvc push` и `dvc pull`.
+
+Скопируйте `.env.example` в `.env`, если файла ещё нет. Задайте `MLFLOW_POSTGRES_PASSWORD` до первого запуска PostgreSQL. Для строки подключения используйте пароль из букв и цифр. В PowerShell его можно сгенерировать командой `[guid]::NewGuid().ToString('N')`.
+
+Запустите PostgreSQL и MLflow и импортируйте ZIP с компьютера:
+
+```powershell
+docker compose up -d --build --wait
+uv run --with mlflow==3.10.1 python scripts/import_mlflow.py exports/busi-batch.zip --tracking-uri http://127.0.0.1:5000
+```
+
+В [локальном MLflow](http://127.0.0.1:5000) откройте эксперимент **BUSI ultrasound classification · batch**. В нём видны параметры, история метрик по эпохам и файлы каждого запуска. `summary.csv` и ONNX кандидата (если он был экспортирован) доступны внутри ZIP. Повторный импорт того же архива обновляет существующие запуски. После `docker compose down` база PostgreSQL и файлы артефактов сохраняются в томах Docker.
+
 ## История обучения в MLflow
 
 По умолчанию MLflow хранит параметры, метрики и артефакты в папке результатов Colab. Для прямой отправки укажите URL сервера, доступного из Colab, через `tracking.uri` или переменную `MLFLOW_TRACKING_URI`. При возобновлении используйте тот же сервер.
