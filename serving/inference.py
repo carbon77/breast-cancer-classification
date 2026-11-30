@@ -9,6 +9,39 @@ import onnxruntime as ort
 from PIL import Image
 
 
+def preprocess_image(
+    image: Image.Image,
+    *,
+    width: int,
+    height: int,
+    mean: np.ndarray,
+    std: np.ndarray,
+) -> np.ndarray:
+    with (
+        image.convert("RGB") as rgb,
+        rgb.resize((width, height), Image.Resampling.BILINEAR) as resized,
+    ):
+        pixels = np.asarray(resized, dtype=np.float32).transpose(2, 0, 1) / 255.0
+    return ((pixels - mean) / std)[None, ...]
+
+
+def postprocess_logits(
+    logits: np.ndarray, classes: tuple[str, ...]
+) -> tuple[str, dict[str, float]]:
+    if logits.shape != (1, len(classes)) or not np.isfinite(logits).all():
+        raise ValueError(
+            "Выход ONNX должен содержать конечные логиты для каждого класса."
+        )
+
+    values = logits[0].astype(np.float64)
+    scores = np.exp(values - values.max())
+    scores /= scores.sum()
+    probabilities = {
+        label: float(score) for label, score in zip(classes, scores, strict=True)
+    }
+    return classes[int(scores.argmax())], probabilities
+
+
 class BusiPredictor:
     def __init__(self, config_path: Path | str):
         config_path = Path(config_path)
@@ -35,6 +68,7 @@ class BusiPredictor:
             or preprocessing["interpolation"] != "bilinear"
         ):
             raise ValueError("Неподдерживаемый preprocessing модели BUSI.")
+        self.model_name = manifest.get("model")
         self.model_version = manifest["model_version"]
         self.classes = tuple(preprocessing["classes"])
         self.height, self.width = preprocessing["size"]
@@ -48,19 +82,13 @@ class BusiPredictor:
 
     def predict(self, image: Image.Image) -> dict:
         """Классифицировать декодированное изображение."""
-        rgb = image.convert("RGB").resize(
-            (self.width, self.height), Image.Resampling.BILINEAR
+        images = preprocess_image(
+            image, width=self.width, height=self.height, mean=self.mean, std=self.std
         )
-        pixels = np.asarray(rgb, dtype=np.float32).transpose(2, 0, 1) / 255.0
-        images = ((pixels - self.mean) / self.std)[None, ...]
         (logits,) = self.session.run([self.output_name], {self.input_name: images})
-        scores = np.exp(logits[0] - logits[0].max())
-        scores /= scores.sum()
+        predicted_class, probabilities = postprocess_logits(logits, self.classes)
         return {
-            "predicted_class": self.classes[int(scores.argmax())],
-            "probabilities": {
-                label: float(score)
-                for label, score in zip(self.classes, scores, strict=True)
-            },
+            "predicted_class": predicted_class,
+            "probabilities": probabilities,
             "model_version": self.model_version,
         }
