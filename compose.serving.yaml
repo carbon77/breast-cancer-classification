@@ -1,0 +1,19 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: docker/serving/Dockerfile
+    ports:
+      - '127.0.0.1:${SERVING_PORT:-8000}:8000'
+    volumes:
+      - type: bind
+        source: ./artifacts/local-inference/serving
+        target: /app/artifacts/local-inference/serving
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=4).close()"]
+      interval: 3s
+      timeout: 5s
+      retries: 20

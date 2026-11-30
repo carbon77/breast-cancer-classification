@@ -1,16 +1,28 @@
 """HTTP API для инференса модели BUSI на CPU."""
 
-from collections.abc import AsyncIterator
+import json
+import logging
+import os
+import sys
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import ExitStack, asynccontextmanager
 from pathlib import Path
+from time import perf_counter
 from typing import Annotated, Literal
+from uuid import uuid4
 
-from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, Response, UploadFile
 from PIL import Image
 from pydantic import BaseModel, Field
 
 from serving.inference import BusiPredictor
 from serving.prepare_model import DEFAULT_CONFIG_PATH
+
+request_logger = logging.getLogger("serving.requests")
+if not request_logger.handlers:
+    request_logger.addHandler(logging.StreamHandler(sys.stdout))
+request_logger.setLevel(logging.INFO)
+request_logger.propagate = False
 
 Probability = Annotated[float, Field(ge=0, le=1)]
 
@@ -31,12 +43,57 @@ class ImageErrorResponse(BaseModel):
     detail: str
 
 
-def create_app(config_path: Path | str = DEFAULT_CONFIG_PATH) -> FastAPI:
+class ModelInfoResponse(BaseModel):
+    model_name: str | None
+    model_version: str
+    classes: tuple[str, ...]
+    heatmap_available: bool = False
+
+
+def create_app(config_path: Path | str | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[dict[str, BusiPredictor]]:
-        yield {"predictor": BusiPredictor(config_path)}
+        path = config_path
+        if path is None:
+            path = os.environ.get("MODEL_CONFIG_PATH") or DEFAULT_CONFIG_PATH
+        yield {"predictor": BusiPredictor(path)}
 
     app = FastAPI(title="BUSI Inference API", lifespan=lifespan)
+
+    @app.middleware("http")
+    async def log_request(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        request_id = uuid4().hex
+        started = perf_counter()
+        status_code = 500
+        try:
+            response = await call_next(request)
+            status_code = response.status_code
+            return response
+        finally:
+            request_logger.info(
+                json.dumps(
+                    {
+                        "request_id": request_id,
+                        "status_code": status_code,
+                        "duration_ms": round((perf_counter() - started) * 1000, 3),
+                    }
+                )
+            )
+
+    @app.get("/health")
+    def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.get("/model-info")
+    def model_info(request: Request) -> ModelInfoResponse:
+        predictor = request.state.predictor
+        return ModelInfoResponse(
+            model_name=predictor.model_name,
+            model_version=predictor.model_version,
+            classes=predictor.classes,
+        )
 
     @app.post(
         "/api/v1/predict",

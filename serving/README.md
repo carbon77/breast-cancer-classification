@@ -1,12 +1,27 @@
 # API инференса
 
-## Запуск в WSL
+## Запуск через Docker Compose
+
+Подготовьте артефакт и запустите API из корня проекта.
+
+```sh
+make prepare-model
+make up
+curl --fail http://127.0.0.1:8000/health
+curl --fail http://127.0.0.1:8000/model-info
+curl --fail-with-body -F 'file=@scan.png' http://127.0.0.1:8000/api/v1/predict
+make down
+```
+
+`make up` открывает API на `127.0.0.1:8000` после успешной загрузки модели. Стек API использует отдельный Compose-проект от MLflow. Если порт 8000 занят, задайте другой через `SERVING_PORT`, например `SERVING_PORT=18000 make up`.
+
+## Запуск Uvicorn в WSL
 
 Команды запускаются из корня проекта.
 
 ```bash
 make prepare-model
-uv run --locked uvicorn serving.app:app
+uv run --locked uvicorn serving.app:app --no-access-log
 ```
 
 Команда `make prepare-model` восстанавливает `exports/busi-batch.zip` через DVC и извлекает из него конфигурацию, манифест и ONNX в `artifacts/local-inference/serving/`. Для скачивания используйте [настройки доступа к DVC](../README.md#dvc). Архив содержит модель-кандидат, выбранную по validation.
@@ -18,6 +33,16 @@ curl --fail-with-body -F 'file=@scan.png' http://127.0.0.1:8000/api/v1/predict
 ```
 
 Ответ содержит `predicted_class`, `probabilities` и `model_version`. Сервис загружает модель один раз при запуске. Если артефакт отсутствует или не проходит проверку, запуск завершится с ошибкой.
+
+## Проверка сервиса
+
+`GET /health` отвечает после загрузки модели. `GET /model-info` выводит метаданные модели и классы. Для другого артефакта задайте `MODEL_CONFIG_PATH` перед запуском Uvicorn. Каждый HTTP-запрос добавляет JSON-запись с идентификатором, статусом и длительностью.
+
+Локальная проверка с синтетической ONNX-моделью использует ту же команду, что и CI.
+
+```sh
+uv run --locked python -m tests.smoke_api
+```
 
 ## Подготовка другого экспорта
 

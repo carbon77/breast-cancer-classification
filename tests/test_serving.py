@@ -1,3 +1,5 @@
+import json
+import os
 import unittest
 from io import BytesIO
 from pathlib import Path
@@ -8,6 +10,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from serving.app import create_app
+from tests.fixture_model import FIXTURE_CONFIG, FIXTURE_VERSION, fixture_png
 
 PREDICT_URL = "/api/v1/predict"
 
@@ -69,6 +72,53 @@ class PredictionTest(unittest.TestCase):
                 self.assertEqual(response.json()["detail"][0]["loc"], ["body", "file"])
 
             load_predictor.return_value.predict.assert_not_called()
+
+    def test_serves_real_fixture_and_logs_requests(self):
+        with (
+            patch.dict(os.environ, {"MODEL_CONFIG_PATH": str(FIXTURE_CONFIG)}),
+            self.assertLogs("serving.requests", level="INFO") as captured,
+            TestClient(create_app()) as client,
+        ):
+            health = client.get("/health")
+            self.assertEqual(health.status_code, 200)
+            self.assertEqual(health.json(), {"status": "ok"})
+
+            info = client.get("/model-info")
+            self.assertEqual(info.status_code, 200)
+            self.assertEqual(
+                info.json(),
+                {
+                    "model_name": "channel-means",
+                    "model_version": FIXTURE_VERSION,
+                    "classes": ["normal", "benign", "malignant"],
+                    "heatmap_available": False,
+                },
+            )
+
+            response = client.post(
+                PREDICT_URL,
+                files={"file": ("private-scan.png", fixture_png(), "image/png")},
+            )
+            self.assertEqual(response.status_code, 200)
+            result = response.json()
+            self.assertEqual(result["predicted_class"], "malignant")
+            self.assertEqual(result["model_version"], FIXTURE_VERSION)
+            self.assertAlmostEqual(sum(result["probabilities"].values()), 1.0)
+            bad_response = client.post(
+                PREDICT_URL,
+                files={"file": ("private-scan.png", b"private-content", "image/png")},
+            )
+            self.assertEqual(bad_response.status_code, 400)
+
+        records = [json.loads(record.getMessage()) for record in captured.records]
+        self.assertEqual(
+            [record["status_code"] for record in records], [200, 200, 200, 400]
+        )
+        self.assertEqual(len({record["request_id"] for record in records}), 4)
+        for record in records:
+            self.assertEqual(set(record), {"request_id", "status_code", "duration_ms"})
+            self.assertRegex(record["request_id"], r"^[0-9a-f]{32}$")
+            self.assertGreaterEqual(record["duration_ms"], 0)
 
     def test_startup_fails_without_artifact(self):
         with TemporaryDirectory() as directory:

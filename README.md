@@ -13,7 +13,7 @@ make install
 make test
 ```
 
-Тесты используют временные данные. Без GNU Make выполните после клонирования `uv sync --locked` и `uv run --locked python -m unittest discover -s tests`.
+Тесты используют временные данные. Без GNU Make выполните после клонирования `uv sync --locked` и `uv run --locked pytest`.
 
 ## Окружение разработчика
 
@@ -24,12 +24,7 @@ uv sync --locked
 uv run --locked pre-commit install
 ```
 
-При коммите хуки проверяют изменённые Python-файлы. Для проверки всего проекта используйте `uv run --locked pre-commit run --all-files`. Проверки можно запустить отдельно:
-
-```sh
-uv run --locked ruff check .
-uv run --locked ruff format --check .
-```
+При коммите хуки проверяют изменённые Python-файлы. Для проверки всего проекта используйте `uv run --locked pre-commit run --all-files`. Для локальной проверки запустите `make lint` и `make test`. Порядок работы с ветками и PR описан в [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Карта проекта
 
@@ -37,7 +32,7 @@ uv run --locked ruff format --check .
 |---|---|
 | [busi/](busi/) | Аудит BUSI, разбиение и загрузчики изображений |
 | [data/busi.dvc](data/busi.dvc) | DVC-указатель на исходный датасет |
-| [modeling/](modeling/README.md) | Обучение и оценка моделей |
+| [modeling/](modeling/README.md) | Обучение и оценка моделей, включая локальную проверку на синтетическом наборе |
 | [serving/](serving/README.md) | API инференса |
 | [frontend/](frontend/README.md) | Интерфейс загрузки УЗИ и просмотра результата |
 | [configs/](configs/README.md) | Параметры экспериментов и сервиса |
@@ -101,7 +96,7 @@ Git хранит [указатель на BUSI](data/busi.dvc) и настрой
 ```shell
 uv sync --locked
 uv run --locked python -c "import onnxruntime as ort; assert 'CPUExecutionProvider' in ort.get_available_providers(); print(ort.get_available_providers())"
-uv run --locked python -m unittest discover -s tests
+make test
 uv run --locked python -m busi.prepare --root data/busi
 uv run --locked python -c "from pathlib import Path; import hashlib; p=Path('artifacts/splits/split_v2.csv'); assert hashlib.sha256(p.read_bytes()).hexdigest() == '5042084b87743cadaabd42319e03f7fbe87fb2976995039d1daf596217aa8ed7'"
 uv run --locked python -m tests.verify_dvc

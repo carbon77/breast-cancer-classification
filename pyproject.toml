@@ -19,6 +19,9 @@ dependencies = [
 [tool.uv]
 package = false
 
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
 [tool.ruff]
 target-version = "py311"
 include = ["*.py"]
@@ -30,5 +33,26 @@ select = ["E4", "E7", "E9", "F", "I"]
 dev = [
     "httpx>=0.29.0",
     "pre-commit>=4.7.0",
+    "pytest",
+    "pytest-cov",
     "ruff>=0.17.5",
 ]
+training = [
+    "hydra-core==1.3.2",
+    "matplotlib",
+    "mlflow==3.10.1",
+    "psutil",
+    "scikit-learn",
+    "timm==1.0.22",
+    "torch>=2.6",
+    "torchvision>=0.21",
+]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu", marker = "sys_platform != 'darwin'" }
+torchvision = { index = "pytorch-cpu", marker = "sys_platform != 'darwin'" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
