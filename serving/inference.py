@@ -8,6 +8,8 @@ import numpy as np
 import onnxruntime as ort
 from PIL import Image
 
+from busi import CLASSES
+
 
 def preprocess_image(
     image: Image.Image,
@@ -43,7 +45,13 @@ def postprocess_logits(
 
 
 class BusiPredictor:
-    def __init__(self, config_path: Path | str):
+    def __init__(
+        self,
+        config_path: Path | str,
+        *,
+        model_path: Path | str | None = None,
+        expected_version: str | None = None,
+    ):
         config_path = Path(config_path)
         config = json.loads(config_path.read_text(encoding="utf-8"))
         manifest_path = config_path.parent / config["manifest_path"]
@@ -53,14 +61,24 @@ class BusiPredictor:
             or manifest["model_version"] != config["model_version"]
         ):
             raise ValueError("Несовместимый манифест модели BUSI.")
+        if (
+            expected_version is not None
+            and manifest["model_version"] != expected_version
+        ):
+            raise ValueError(
+                f"MODEL_VERSION={expected_version!r}, "
+                f"в манифесте указана версия {manifest['model_version']!r}."
+            )
 
-        model_path = manifest_path.parent / manifest["model_path"]
-        with model_path.open("rb") as stream:
-            if (
-                hashlib.file_digest(stream, "sha256").hexdigest()
-                != manifest["model_sha256"]
-            ):
-                raise ValueError("SHA-256 файла ONNX отличается от манифеста.")
+        onnx_path = (
+            Path(model_path)
+            if model_path is not None
+            else manifest_path.parent / manifest["model_path"]
+        )
+        # ONNX Runtime получает те же байты, для которых проверен SHA-256.
+        model_bytes = onnx_path.read_bytes()
+        if hashlib.sha256(model_bytes).hexdigest() != manifest["model_sha256"]:
+            raise ValueError("SHA-256 файла ONNX отличается от манифеста.")
 
         preprocessing = manifest["preprocessing"]
         if (
@@ -72,13 +90,32 @@ class BusiPredictor:
         self.model_version = manifest["model_version"]
         self.classes = tuple(preprocessing["classes"])
         self.height, self.width = preprocessing["size"]
-        self.mean = np.asarray(preprocessing["mean"], dtype=np.float32)[:, None, None]
-        self.std = np.asarray(preprocessing["std"], dtype=np.float32)[:, None, None]
+        mean = np.asarray(preprocessing["mean"], dtype=np.float32)
+        std = np.asarray(preprocessing["std"], dtype=np.float32)
+        if (
+            self.classes != CLASSES
+            or any(
+                type(size) is not int or size < 1 for size in (self.height, self.width)
+            )
+            or mean.shape != (3,)
+            or std.shape != (3,)
+            or not np.isfinite(mean).all()
+            or not np.isfinite(std).all()
+            or (std <= 0).any()
+        ):
+            raise ValueError("Некорректные параметры preprocessing модели BUSI.")
+        self.mean = mean[:, None, None]
+        self.std = std[:, None, None]
         self.input_name = manifest["input_name"]
         self.output_name = manifest["output_name"]
-        self.session = ort.InferenceSession(
-            str(model_path), providers=["CPUExecutionProvider"]
-        )
+        try:
+            self.session = ort.InferenceSession(
+                model_bytes, providers=["CPUExecutionProvider"]
+            )
+            with Image.new("RGB", (1, 1)) as image:
+                self.predict(image)
+        except Exception as error:
+            raise ValueError(f"Ошибка пробного CPU-инференса BUSI: {error}") from error
 
     def predict(self, image: Image.Image) -> dict:
         """Классифицировать декодированное изображение."""

@@ -11,6 +11,7 @@ from tempfile import TemporaryFile
 import httpx
 
 from busi import CLASSES
+from serving.app import MAX_REQUEST_BYTES, UPLOAD_TOO_LARGE
 from tests.fixture_model import FIXTURE_CONFIG, FIXTURE_VERSION, fixture_png
 
 
@@ -26,6 +27,29 @@ def wait_for_health(client: httpx.Client, process: Popen) -> None:
             pass
         time.sleep(0.2)
     raise RuntimeError("API не ответил на /health.")
+
+
+def check_streaming_limit(client: httpx.Client) -> None:
+    def multipart():
+        yield (
+            b'--busi\r\nContent-Disposition: form-data; name="file"; filename="scan.png"'
+            b"\r\nContent-Type: image/png\r\n\r\n"
+        )
+        chunk = b"\x00" * 64 * 1024
+        for _ in range(MAX_REQUEST_BYTES // len(chunk)):
+            yield chunk
+        yield b"\r\n--busi--\r\n"
+
+    request = client.build_request(
+        "POST",
+        "/api/v1/predict",
+        headers={"Content-Type": "multipart/form-data; boundary=busi"},
+        content=multipart(),
+    )
+    assert "content-length" not in request.headers
+    response = client.send(request)
+    assert response.status_code == 413, response.text
+    assert response.json() == {"detail": UPLOAD_TOO_LARGE}, response.text
 
 
 def main() -> None:
@@ -44,7 +68,12 @@ def main() -> None:
         str(port),
         "--no-access-log",
     ]
-    env = {**os.environ, "MODEL_CONFIG_PATH": str(FIXTURE_CONFIG)}
+    env = {
+        **os.environ,
+        "MODEL_CONFIG_PATH": str(FIXTURE_CONFIG),
+        "MODEL_PATH": "",
+        "MODEL_VERSION": FIXTURE_VERSION,
+    }
     with TemporaryFile() as output:
         process = Popen(command, env=env, stdout=output, stderr=STDOUT)
         try:
@@ -62,6 +91,7 @@ def main() -> None:
                 assert result["model_version"] == FIXTURE_VERSION, result
                 assert set(result["probabilities"]) == set(CLASSES), result
                 assert isclose(sum(result["probabilities"].values()), 1.0), result
+                check_streaming_limit(client)
         except Exception:
             output.seek(0)
             print(output.read().decode(errors="replace"), file=sys.stderr)

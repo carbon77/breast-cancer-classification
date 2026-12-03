@@ -395,6 +395,7 @@ dependencies = [
 dev = [
     { name = "httpx" },
     { name = "pre-commit" },
+    { name = "psutil" },
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "ruff" },
@@ -431,6 +432,7 @@ requires-dist = [
 dev = [
     { name = "httpx", specifier = ">=0.29.0" },
     { name = "pre-commit", specifier = ">=4.7.0" },
+    { name = "psutil" },
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "ruff", specifier = ">=0.17.5" },

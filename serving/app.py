@@ -12,6 +12,7 @@ from typing import Annotated, Literal
 from uuid import uuid4
 
 from fastapi import FastAPI, File, HTTPException, Request, Response, UploadFile
+from fastapi.responses import JSONResponse
 from PIL import Image
 from pydantic import BaseModel, Field
 
@@ -25,6 +26,12 @@ request_logger.setLevel(logging.INFO)
 request_logger.propagate = False
 
 Probability = Annotated[float, Field(ge=0, le=1)]
+MAX_FILE_BYTES = 10 * 1024**2
+MAX_REQUEST_BYTES = 11 * 1024**2
+MAX_IMAGE_PIXELS = 16_000_000
+INVALID_IMAGE = "Не удалось прочитать изображение."
+UNSUPPORTED_IMAGE = "Поддерживаются только изображения PNG."
+UPLOAD_TOO_LARGE = "Лимиты загрузки: файл 10 МиБ, запрос 11 МиБ, изображение 16 Мп."
 
 
 class ClassProbabilities(BaseModel):
@@ -43,6 +50,10 @@ class ImageErrorResponse(BaseModel):
     detail: str
 
 
+class HealthResponse(BaseModel):
+    status: Literal["ok"]
+
+
 class ModelInfoResponse(BaseModel):
     model_name: str | None
     model_version: str
@@ -56,9 +67,19 @@ def create_app(config_path: Path | str | None = None) -> FastAPI:
         path = config_path
         if path is None:
             path = os.environ.get("MODEL_CONFIG_PATH") or DEFAULT_CONFIG_PATH
-        yield {"predictor": BusiPredictor(path)}
+        predictor = BusiPredictor(
+            path,
+            model_path=os.environ.get("MODEL_PATH") or None,
+            expected_version=os.environ.get("MODEL_VERSION") or None,
+        )
+        yield {"predictor": predictor}
 
-    app = FastAPI(title="BUSI Inference API", lifespan=lifespan)
+    app = FastAPI(
+        title="BUSI Inference API",
+        version="1.0.0",
+        description="Классификация УЗИ-изображений на CPU. API исследовательского прототипа.",
+        lifespan=lifespan,
+    )
 
     @app.middleware("http")
     async def log_request(
@@ -70,6 +91,9 @@ def create_app(config_path: Path | str | None = None) -> FastAPI:
         try:
             response = await call_next(request)
             status_code = response.status_code
+            if status_code == 413:
+                # Ограничитель тела FastAPI может ответить обычным текстом.
+                return JSONResponse({"detail": UPLOAD_TOO_LARGE}, status_code=413)
             return response
         finally:
             request_logger.info(
@@ -82,11 +106,19 @@ def create_app(config_path: Path | str | None = None) -> FastAPI:
                 )
             )
 
-    @app.get("/health")
-    def health() -> dict[str, str]:
-        return {"status": "ok"}
+    @app.get(
+        "/health",
+        tags=["Сервис"],
+        summary="Готовность к инференсу",
+        responses={503: {"description": "Модель ещё не загружена"}},
+    )
+    def health(request: Request) -> HealthResponse:
+        """Отвечает после загрузки модели и успешного пробного предсказания."""
+        if getattr(request.state, "predictor", None) is None:
+            raise HTTPException(status_code=503, detail="Модель ещё не загружена.")
+        return HealthResponse(status="ok")
 
-    @app.get("/model-info")
+    @app.get("/model-info", tags=["Сервис"], summary="Загруженная модель")
     def model_info(request: Request) -> ModelInfoResponse:
         predictor = request.state.predictor
         return ModelInfoResponse(
@@ -97,29 +129,71 @@ def create_app(config_path: Path | str | None = None) -> FastAPI:
 
     @app.post(
         "/api/v1/predict",
+        tags=["Инференс"],
+        summary="Классифицировать один снимок",
+        max_body_size=MAX_REQUEST_BYTES,
         response_model=PredictionResponse,
         responses={
-            400: {"model": ImageErrorResponse, "description": "Повреждённый файл"},
-            415: {"model": ImageErrorResponse, "description": "Формат кроме PNG"},
+            200: {
+                "content": {
+                    "application/json": {
+                        "example": {
+                            "predicted_class": "benign",
+                            "probabilities": {
+                                "normal": 0.1,
+                                "benign": 0.85,
+                                "malignant": 0.05,
+                            },
+                            "model_version": "vit_tiny-seed42-f0fb0620553c9f14",
+                        }
+                    }
+                }
+            },
+            400: {
+                "model": ImageErrorResponse,
+                "description": "Пустой или повреждённый файл либо некорректная форма",
+                "content": {"application/json": {"example": {"detail": INVALID_IMAGE}}},
+            },
+            413: {
+                "model": ImageErrorResponse,
+                "description": "Превышен лимит файла, запроса или числа пикселей",
+                "content": {
+                    "application/json": {"example": {"detail": UPLOAD_TOO_LARGE}}
+                },
+            },
+            415: {
+                "model": ImageErrorResponse,
+                "description": "Распознан формат изображения, отличный от PNG",
+                "content": {
+                    "application/json": {"example": {"detail": UNSUPPORTED_IMAGE}}
+                },
+            },
         },
     )
     def predict(
-        request: Request, file: Annotated[UploadFile, File(description="Снимок PNG")]
+        request: Request,
+        file: Annotated[
+            UploadFile, File(description="Файл PNG до 10 МиБ и 16 мегапикселей.")
+        ],
     ) -> dict:
+        """Принимает один PNG. Общий размер multipart-запроса ограничен 11 МиБ."""
+        if file.size is not None and file.size > MAX_FILE_BYTES:
+            raise HTTPException(status_code=413, detail=UPLOAD_TOO_LARGE)
+
         with ExitStack() as stack:
             try:
                 image = stack.enter_context(Image.open(file.file))
                 if image.format != "PNG":
-                    raise HTTPException(
-                        status_code=415, detail="Поддерживаются только изображения PNG."
-                    )
+                    raise HTTPException(status_code=415, detail=UNSUPPORTED_IMAGE)
+                if image.width * image.height > MAX_IMAGE_PIXELS:
+                    raise HTTPException(status_code=413, detail=UPLOAD_TOO_LARGE)
                 image.verify()
                 image = stack.enter_context(Image.open(file.file))
                 image.load()
-            except (Image.DecompressionBombError, OSError, SyntaxError, ValueError):
-                raise HTTPException(
-                    status_code=400, detail="Не удалось прочитать изображение."
-                ) from None
+            except Image.DecompressionBombError:
+                raise HTTPException(status_code=413, detail=UPLOAD_TOO_LARGE) from None
+            except (OSError, SyntaxError, ValueError):
+                raise HTTPException(status_code=400, detail=INVALID_IMAGE) from None
 
             return request.state.predictor.predict(image)
 

@@ -8,6 +8,8 @@ from shutil import copyfileobj
 from tempfile import TemporaryDirectory
 from zipfile import BadZipFile, ZipFile
 
+from serving.inference import BusiPredictor
+
 DEFAULT_CONFIG_PATH = (
     Path(__file__).resolve().parents[1]
     / "artifacts/local-inference/serving/config.json"
@@ -16,22 +18,25 @@ DEFAULT_CONFIG_PATH = (
 
 def relative_path(value: str) -> PurePosixPath:
     path = PurePosixPath(value)
-    if not path.parts or path.is_absolute() or ".." in path.parts or "\\" in value:
+    if (
+        not path.parts
+        or path.is_absolute()
+        or ".." in path.parts
+        or "\\" in value
+        or ":" in value
+    ):
         raise ValueError(f"Ожидается относительный путь в архиве: {value!r}")
     return path
 
 
 def prepare_model(archive_path: Path, config_path: Path = DEFAULT_CONFIG_PATH) -> None:
-    """Распаковать файлы модели и опубликовать её конфигурацию последней."""
+    """Проверить новую версию, опубликовать её каталог и переключить конфигурацию."""
     serving_dir = config_path.parent
-    staging_parent = serving_dir.parent
-    staging_parent.mkdir(parents=True, exist_ok=True)
+    serving_dir.mkdir(parents=True, exist_ok=True)
 
     with (
         ZipFile(archive_path) as archive,
-        TemporaryDirectory(
-            prefix="prepare-model-", dir=staging_parent
-        ) as temporary_dir,
+        TemporaryDirectory(prefix=".prepare-model-", dir=serving_dir) as temporary_dir,
     ):
         staging_dir = Path(temporary_dir)
         config_bytes = archive.read("serving/config.json")
@@ -61,32 +66,47 @@ def prepare_model(archive_path: Path, config_path: Path = DEFAULT_CONFIG_PATH) -
             staged_model.open("wb") as destination,
         ):
             copyfileobj(source, destination)
-        with staged_model.open("rb") as stream:
-            if (
-                hashlib.file_digest(stream, "sha256").hexdigest()
-                != manifest["model_sha256"]
-            ):
-                raise ValueError("SHA-256 файла ONNX отличается от манифеста.")
-
         staged_manifest = staging_dir / manifest_path
         staged_manifest.write_bytes(manifest_bytes)
         staged_config = staging_dir / "config.json"
         staged_config.write_bytes(config_bytes)
+        BusiPredictor(staged_config)
 
-        model_destination = serving_dir / model_path
-        model_destination.parent.mkdir(parents=True, exist_ok=True)
-        (serving_dir / manifest_path).parent.mkdir(parents=True, exist_ok=True)
-        staged_model.replace(model_destination)
-        staged_manifest.replace(serving_dir / manifest_path)
+        version_dir = PurePosixPath(*manifest_path.parts[:2])
+        published_version = serving_dir / version_dir
+        published_version.parent.mkdir(exist_ok=True)
+        try:
+            # Параллельная публикация той же версии оставит первый полный каталог.
+            (staging_dir / version_dir).rename(published_version)
+        except OSError:
+            if not published_version.is_dir():
+                raise
+            try:
+                existing_manifest = json.loads(
+                    (serving_dir / manifest_path).read_text(encoding="utf-8")
+                )
+                with (serving_dir / model_path).open("rb") as stream:
+                    same_bundle = (
+                        existing_manifest == manifest
+                        and hashlib.file_digest(stream, "sha256").hexdigest()
+                        == manifest["model_sha256"]
+                    )
+            except (OSError, ValueError):
+                same_bundle = False
+            if not same_bundle:
+                raise ValueError(
+                    f"Версия {config['model_version']!r} уже опубликована с другими файлами."
+                ) from None
         staged_config.replace(config_path)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
+    parser.add_argument("--config-path", type=Path, default=DEFAULT_CONFIG_PATH)
     args = parser.parse_args()
     try:
-        prepare_model(args.archive)
+        prepare_model(args.archive, args.config_path)
     except (BadZipFile, KeyError, OSError, TypeError, ValueError) as error:
         parser.error(f"Не удалось подготовить модель: {error}")
 

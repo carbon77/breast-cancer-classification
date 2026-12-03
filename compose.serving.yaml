@@ -5,6 +5,10 @@ services:
       dockerfile: docker/serving/Dockerfile
     ports:
       - '127.0.0.1:${SERVING_PORT:-8000}:8000'
+    environment:
+      MODEL_CONFIG_PATH: ${MODEL_CONFIG_PATH:-}
+      MODEL_PATH: ${MODEL_PATH:-}
+      MODEL_VERSION: ${MODEL_VERSION:-}
     volumes:
       - type: bind
         source: ./artifacts/local-inference/serving
