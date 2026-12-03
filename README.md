@@ -1,6 +1,6 @@
 # Классификация опухолей молочной железы по данным УЗИ
 
-Локальное окружение включает подготовку BUSI, DVC и ONNX Runtime для CPU. Для обучения и оценки трёх моделей откройте [ноутбук экспериментов](notebooks/02_train_colab.ipynb) в Google Colab с GPU T4. Режим `new` начинает запуск, `resume` продолжает его с Google Drive, `test` оценивает лучший checkpoint.
+Локальное окружение включает подготовку BUSI, DVC и ONNX Runtime для CPU. Для обучения и оценки трёх моделей откройте [ноутбук одиночных экспериментов](notebooks/02_train_colab.ipynb) в Google Colab с GPU T4. Режим `new` начинает запуск, `resume` продолжает его с Google Drive, `test` оценивает лучший checkpoint. Для серии запусков за одну сессию откройте [ноутбук пакетного обучения](notebooks/03_train_batch_colab.ipynb).
 
 ## Быстрый старт
 
@@ -32,11 +32,10 @@ uv run --locked pre-commit install
 |---|---|
 | [busi/](busi/) | Аудит BUSI, разбиение и загрузчики изображений |
 | [data/busi.dvc](data/busi.dvc) | DVC-указатель на исходный датасет |
-| [modeling/](modeling/README.md) | Обучение и оценка моделей, включая локальную проверку на синтетическом наборе |
 | [serving/](serving/README.md) | API инференса |
 | [frontend/](frontend/README.md) | Интерфейс загрузки УЗИ и просмотра результата |
 | [configs/](configs/README.md) | Параметры экспериментов и сервиса |
-| [notebooks/](notebooks/) | Исследовательский анализ данных |
+| [notebooks/](notebooks/) | Исследовательский анализ данных, обучение и оценка моделей |
 | [tests/](tests/) | Тесты и проверки входов и DVC |
 | [docs/](docs/README.md) | Архитектура, эксперименты и инструкции |
 

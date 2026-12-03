@@ -1,9 +1,7 @@
 .DEFAULT_GOAL := help
 RUN := uv run --locked
-TRAIN_ENV ?= .venv-training
-TRAIN_RUN := UV_PROJECT_ENVIRONMENT="$(TRAIN_ENV)" $(RUN) --no-dev --group training
 SERVING_COMPOSE := docker compose -p busi-serving -f compose.serving.yaml
-.PHONY: help install pull push download prepare prepare-model lint test train evaluate up down verify-dvc clean clean-preview
+.PHONY: help install pull push download prepare prepare-model lint test up down verify-dvc clean clean-preview
 
 help:
 	@$(info Usage: make [target])
@@ -20,9 +18,7 @@ help:
 	@$(info   lint           Check Python lint and formatting)
 	@$(info   test           Run pytest. Extra options via PYTEST_ARGS)
 	@$(info )
-	@$(info Training and API:)
-	@$(info   train          Train on CPU. Use ARGS=--smoke for a small synthetic run)
-	@$(info   evaluate       Evaluate the best checkpoint. Use the same ARGS)
+	@$(info API:)
 	@$(info   up             Build and start the API with a prepared model)
 	@$(info   down           Stop the API stack)
 	@$(info )
@@ -63,12 +59,6 @@ lint:
 
 test:
 	$(RUN) pytest $(PYTEST_ARGS)
-
-train:
-	$(TRAIN_RUN) python -m modeling.train $(ARGS)
-
-evaluate:
-	$(TRAIN_RUN) python -m modeling.evaluate $(ARGS)
 
 up:
 	$(SERVING_COMPOSE) up -d --build --wait
