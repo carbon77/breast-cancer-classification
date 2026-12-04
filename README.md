@@ -1,6 +1,6 @@
 # Классификация опухолей молочной железы по данным УЗИ
 
-Локальное окружение включает подготовку BUSI, DVC и ONNX Runtime для CPU. Для обучения и оценки трёх моделей откройте [ноутбук экспериментов](notebooks/02_train_colab.ipynb) в Google Colab с GPU T4. Режим `new` начинает запуск, `resume` продолжает его с Google Drive, `test` оценивает лучший checkpoint.
+Локальное окружение включает подготовку BUSI, DVC и ONNX Runtime для CPU. Для обучения и оценки трёх моделей откройте [ноутбук одиночных экспериментов](notebooks/02_train_colab.ipynb) в Google Colab с GPU T4. Режим `new` начинает запуск, `resume` продолжает его с Google Drive, `test` оценивает лучший checkpoint. Для серии запусков за одну сессию откройте [ноутбук пакетного обучения](notebooks/03_train_batch_colab.ipynb).
 
 ## Быстрый старт
 
@@ -13,7 +13,7 @@ make install
 make test
 ```
 
-Тесты используют временные данные. Без GNU Make выполните после клонирования `uv sync --locked` и `uv run --locked python -m unittest discover -s tests`.
+Тесты используют временные данные. Без GNU Make выполните после клонирования `uv sync --locked` и `uv run --locked pytest`.
 
 ## Окружение разработчика
 
@@ -24,12 +24,7 @@ uv sync --locked
 uv run --locked pre-commit install
 ```
 
-При коммите хуки проверяют изменённые Python-файлы. Для проверки всего проекта используйте `uv run --locked pre-commit run --all-files`. Проверки можно запустить отдельно:
-
-```sh
-uv run --locked ruff check .
-uv run --locked ruff format --check .
-```
+При коммите хуки проверяют изменённые Python-файлы. Для проверки всего проекта используйте `uv run --locked pre-commit run --all-files`. Для локальной проверки запустите `make lint` и `make test`. Порядок работы с ветками и PR описан в [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Карта проекта
 
@@ -37,11 +32,10 @@ uv run --locked ruff format --check .
 |---|---|
 | [busi/](busi/) | Аудит BUSI, разбиение и загрузчики изображений |
 | [data/busi.dvc](data/busi.dvc) | DVC-указатель на исходный датасет |
-| [modeling/](modeling/README.md) | Обучение и оценка моделей |
 | [serving/](serving/README.md) | API инференса |
 | [frontend/](frontend/README.md) | Интерфейс загрузки УЗИ и просмотра результата |
 | [configs/](configs/README.md) | Параметры экспериментов и сервиса |
-| [notebooks/](notebooks/) | Исследовательский анализ данных |
+| [notebooks/](notebooks/) | Исследовательский анализ данных, обучение и оценка моделей |
 | [tests/](tests/) | Тесты и проверки входов и DVC |
 | [docs/](docs/README.md) | Архитектура, эксперименты и инструкции |
 
@@ -101,7 +95,7 @@ Git хранит [указатель на BUSI](data/busi.dvc) и настрой
 ```shell
 uv sync --locked
 uv run --locked python -c "import onnxruntime as ort; assert 'CPUExecutionProvider' in ort.get_available_providers(); print(ort.get_available_providers())"
-uv run --locked python -m unittest discover -s tests
+make test
 uv run --locked python -m busi.prepare --root data/busi
 uv run --locked python -c "from pathlib import Path; import hashlib; p=Path('artifacts/splits/split_v2.csv'); assert hashlib.sha256(p.read_bytes()).hexdigest() == '5042084b87743cadaabd42319e03f7fbe87fb2976995039d1daf596217aa8ed7'"
 uv run --locked python -m tests.verify_dvc

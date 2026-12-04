@@ -1,5 +1,6 @@
 .git
 .venv
+.venv-training
 **/__pycache__
 **/*.pyc
 **/.ipynb_checkpoints

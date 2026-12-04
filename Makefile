@@ -1,6 +1,7 @@
 .DEFAULT_GOAL := help
 RUN := uv run --locked
-.PHONY: help install pull push download prepare test verify-dvc clean clean-preview
+SERVING_COMPOSE := docker compose -p busi-serving -f compose.serving.yaml
+.PHONY: help install pull push download prepare prepare-model lint test up down verify-dvc clean clean-preview
 
 help:
 	@$(info Usage: make [target])
@@ -11,9 +12,17 @@ help:
 	@$(info   push           Upload the BUSI dataset to DVC (Yandex Object Storage, S3))
 	@$(info   download       Download BUSI from Kaggle and prepare the dataset)
 	@$(info   prepare        Prepare the local BUSI dataset and generated artifacts)
+	@$(info   prepare-model  Restore and unpack the ONNX serving artifact)
 	@$(info )
 	@$(info Validation:)
-	@$(info   test           Run the unit test suite)
+	@$(info   lint           Check Python lint and formatting)
+	@$(info   test           Run pytest. Extra options via PYTEST_ARGS)
+	@$(info )
+	@$(info Serving:)
+	@$(info   up             Build and start FastAPI and Streamlit with a prepared model)
+	@$(info   down           Stop FastAPI and Streamlit)
+	@$(info )
+	@$(info Data integrity:)
 	@$(info   verify-dvc     Verify dataset and binary artifact recovery via local DVC storage)
 	@$(info )
 	@$(info Cleanup:)
@@ -40,8 +49,22 @@ download:
 prepare:
 	$(RUN) python -m busi.prepare
 
+prepare-model:
+	$(RUN) dvc pull exports/busi-batch.zip.dvc
+	$(RUN) python -m serving.prepare_model exports/busi-batch.zip
+
+lint:
+	$(RUN) ruff check .
+	$(RUN) ruff format --check .
+
 test:
-	$(RUN) python -m unittest discover -s tests
+	$(RUN) pytest $(PYTEST_ARGS)
+
+up:
+	$(SERVING_COMPOSE) up -d --build --wait
+
+down:
+	$(SERVING_COMPOSE) down
 
 verify-dvc:
 	$(RUN) python -m tests.verify_dvc

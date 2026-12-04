@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "model": "channel-means",
+  "model_version": "synthetic-mean",
+  "model_path": "model.onnx",
+  "model_sha256": "acd2a952de51ce7e9d68a04ebbb5a535a9ca9e12384b4917f464eeb419108a68",
+  "input_name": "images",
+  "output_name": "logits",
+  "preprocessing": {
+    "size": [
+      4,
+      6
+    ],
+    "channels": "RGB",
+    "interpolation": "bilinear",
+    "mean": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "std": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "classes": [
+      "normal",
+      "benign",
+      "malignant"
+    ]
+  }
+}
