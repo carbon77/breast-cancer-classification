@@ -21,3 +21,19 @@ services:
       interval: 3s
       timeout: 5s
       retries: 20
+  frontend:
+    build:
+      context: .
+      dockerfile: docker/frontend/Dockerfile
+    ports:
+      - '127.0.0.1:${STREAMLIT_PORT:-8501}:8501'
+    environment:
+      BUSI_API_URL: http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8501/_stcore/health', timeout=4).close()"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
