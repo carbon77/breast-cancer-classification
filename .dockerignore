@@ -8,6 +8,7 @@
 **/.ruff_cache
 data/busi
 artifacts
+exports/*.zip
 .dvc/cache
 .dvc/tmp
 .dvc-store

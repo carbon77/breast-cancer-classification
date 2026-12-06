@@ -86,7 +86,9 @@ Git хранит [указатель на BUSI](data/busi.dvc) и настрой
 
 Локальное хранилище по-прежнему доступно через `-r local`, например `uv run dvc pull -r local data/busi.dvc`.
 
-Для регистрации обученной модели сохраните checkpoint с preprocessing, затем выполните `uv run dvc add models/model.pt` и `uv run dvc push models/model.pt.dvc`. Включите указатель и созданный DVC файл .gitignore в тот же Git-коммит, что и метаданные версии split. Для восстановления используйте `uv run dvc pull models/model.pt.dvc`.
+Для приложения публикуйте отдельный ONNX ZIP из ноутбука 03 через [команды Make и DVC](serving/README.md#версии-из-ноутбука-03).
+
+Для регистрации тренировочного checkpoint сохраните его вместе с preprocessing, затем выполните `uv run dvc add models/model.pt` и `uv run dvc push models/model.pt.dvc`. Включите указатель и созданный DVC файл .gitignore в тот же Git-коммит, что и метаданные версии split. Для восстановления используйте `uv run dvc pull models/model.pt.dvc`.
 
 ## Самостоятельная локальная проверка
 

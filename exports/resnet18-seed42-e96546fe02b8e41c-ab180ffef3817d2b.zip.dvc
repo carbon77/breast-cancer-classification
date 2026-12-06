@@ -1,0 +1,6 @@
+outs:
+- md5: 8718339847ed5c92caf674387dea2bdf
+  size: 41517922
+  isexec: true
+  hash: md5
+  path: resnet18-seed42-e96546fe02b8e41c-ab180ffef3817d2b.zip

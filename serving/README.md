@@ -65,6 +65,28 @@ uv run --locked python -m tests.smoke_api
 
 В Compose пути указываются внутри контейнера. Каталог `artifacts/local-inference/serving/` с хоста доступен по пути `/app/artifacts/local-inference/serving/`.
 
+### Версии из ноутбука 03
+
+Скачайте ZIP нужной модели из [03_train_batch_colab.ipynb](../notebooks/03_train_batch_colab.ipynb) и поместите его в `exports/`. Используйте имя файла без `.zip` как `MODEL_RELEASE`. Подставьте имя скачанной версии вместо `VERSION` в командах ниже.
+
+```sh
+make add-model MODEL_RELEASE=VERSION
+make push-model MODEL_RELEASE=VERSION
+git add exports/VERSION.zip.dvc exports/.gitignore
+```
+
+Закоммитьте DVC-указатель и `.gitignore`, чтобы восстановить версию из другого клона. По умолчанию используется `storage`. Для локального хранилища передайте `DVC_REMOTE=local` при публикации и восстановлении. [Настройка доступа к DVC](../README.md#dvc)
+
+```sh
+make pull-model MODEL_RELEASE=VERSION
+make prepare-model MODEL_RELEASE=VERSION
+make switch-model MODEL_RELEASE=VERSION
+```
+
+`pull-model` скачивает ZIP, `prepare-model` скачивает и устанавливает модель, а `switch-model` выполняет всю процедуру и пересоздаёт API и Streamlit в проекте `busi-serving`. Для этих контейнеров `switch-model` использует стандартный путь к конфигурации, ONNX из её манифеста и запрошенную версию. Команда ждёт готовности обоих сервисов. Ошибка скачивания или проверки архива останавливает команду до пересоздания контейнеров. Для отката передайте предыдущую версию в `switch-model`. Сверьте `model_version` в `/model-info` и в результате классификации.
+
+### Ручная установка ZIP
+
 В [02_train_colab.ipynb](../notebooks/02_train_colab.ipynb) выберите `mode=export`, `export_kind=inference` и источник. `selected` берёт итоговую модель из `report`. `run` берёт модель и seed завершённого запуска и помечает манифест как кандидат.
 
 Сохраните ZIP действующей версии для отката. Подготовьте новый экспорт на хосте, пока текущий API обслуживает запросы.
@@ -85,8 +107,6 @@ curl --fail-with-body -F 'file=@scan.png;type=image/png' http://127.0.0.1:8000/a
 ```
 
 Сверьте `model_version` в двух последних ответах с выбранным экспортом. Если проверка не прошла, выполните `serving.prepare_model` с предыдущим ZIP, восстановите прежние значения переменных и повторите перезапуск и проверки.
-
-Архив `busi-batch.zip` из [03_train_batch_colab.ipynb](../notebooks/03_train_batch_colab.ipynb) использует те же пути. Он содержит одного кандидата, выбранного по validation среди завершённых запусков.
 
 Для локальной проверки артефакта можно напрямую вызвать `BusiPredictor`. Он проверяет манифест и SHA-256 файла ONNX и выполняет пробное предсказание в ONNX Runtime на CPU.
 

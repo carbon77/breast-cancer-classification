@@ -85,6 +85,22 @@ class PrepareModelTest(unittest.TestCase):
             )
             self.assertFalse((config_path.parent / "models/new-version").exists())
 
+    def test_unexpected_release_preserves_existing_model(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            config_path = root / "serving/config.json"
+            archive = root / "release.zip"
+            write_archive(archive, "baseline")
+            prepare_model(archive, config_path, expected_version="baseline")
+            previous_config = config_path.read_bytes()
+
+            write_archive(archive, "other-release")
+            with self.assertRaisesRegex(ValueError, "expected-release.*other-release"):
+                prepare_model(archive, config_path, expected_version="expected-release")
+
+            self.assertEqual(config_path.read_bytes(), previous_config)
+            self.assertFalse((config_path.parent / "models/other-release").exists())
+
     def test_bad_onnx_does_not_replace_active_config(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
