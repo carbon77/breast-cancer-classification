@@ -1,7 +1,12 @@
 .DEFAULT_GOAL := help
 RUN := uv run --locked
 SERVING_COMPOSE := docker compose -p busi-serving -f compose.serving.yaml
-.PHONY: help install pull push download prepare prepare-model lint test up down verify-dvc clean clean-preview
+MODEL_RELEASE ?=
+DVC_REMOTE ?=
+MODEL_ARCHIVE = exports/$(or $(strip $(MODEL_RELEASE)),busi-batch).zip
+DVC_REMOTE_OPTION = $(if $(strip $(DVC_REMOTE)),-r "$(DVC_REMOTE)")
+require-model-release = $(if $(strip $(MODEL_RELEASE)),,$(error Usage: make $@ MODEL_RELEASE=<version>))
+.PHONY: help install pull push download prepare add-model push-model pull-model prepare-model switch-model lint test up down verify-dvc clean clean-preview
 
 help:
 	@$(info Usage: make [target])
@@ -12,7 +17,14 @@ help:
 	@$(info   push           Upload the BUSI dataset to DVC (Yandex Object Storage, S3))
 	@$(info   download       Download BUSI from Kaggle and prepare the dataset)
 	@$(info   prepare        Prepare the local BUSI dataset and generated artifacts)
-	@$(info   prepare-model  Restore and unpack the ONNX serving artifact)
+	@$(info )
+	@$(info Model releases:)
+	@$(info   add-model      Track exports/<version>.zip with DVC. Set MODEL_RELEASE)
+	@$(info   push-model     Publish the selected release to DVC. Set MODEL_RELEASE)
+	@$(info   pull-model     Restore the selected release from DVC. Set MODEL_RELEASE)
+	@$(info   prepare-model  Restore and install MODEL_RELEASE or the original batch ZIP)
+	@$(info   switch-model   Install MODEL_RELEASE and recreate the serving containers)
+	@$(info   Set DVC_REMOTE=local to use the local DVC remote)
 	@$(info )
 	@$(info Validation:)
 	@$(info   lint           Check Python lint and formatting)
@@ -49,9 +61,28 @@ download:
 prepare:
 	$(RUN) python -m busi.prepare
 
+add-model:
+	$(require-model-release)
+	$(RUN) dvc add "$(MODEL_ARCHIVE)"
+
+push-model:
+	$(require-model-release)
+	$(RUN) dvc push $(DVC_REMOTE_OPTION) "$(MODEL_ARCHIVE).dvc"
+
+pull-model:
+	$(require-model-release)
+	$(RUN) dvc pull $(DVC_REMOTE_OPTION) "$(MODEL_ARCHIVE).dvc"
+
 prepare-model:
-	$(RUN) dvc pull exports/busi-batch.zip.dvc
-	$(RUN) python -m serving.prepare_model exports/busi-batch.zip
+	$(RUN) dvc pull $(DVC_REMOTE_OPTION) "$(MODEL_ARCHIVE).dvc"
+	$(RUN) python -m serving.prepare_model "$(MODEL_ARCHIVE)" $(if $(strip $(MODEL_RELEASE)),--expected-version "$(MODEL_RELEASE)")
+
+switch-model: private override export MODEL_CONFIG_PATH := /app/artifacts/local-inference/serving/config.json
+switch-model: private override export MODEL_PATH :=
+switch-model: private override export MODEL_VERSION := $(MODEL_RELEASE)
+switch-model: $(if $(strip $(MODEL_RELEASE)),prepare-model)
+	$(require-model-release)
+	$(SERVING_COMPOSE) up -d --force-recreate --wait
 
 lint:
 	$(RUN) ruff check .

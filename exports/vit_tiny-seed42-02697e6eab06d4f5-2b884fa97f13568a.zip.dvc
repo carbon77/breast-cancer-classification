@@ -1,0 +1,6 @@
+outs:
+- md5: 0bda2b20c4700040fcffe49a9cd798e3
+  size: 20523552
+  isexec: true
+  hash: md5
+  path: vit_tiny-seed42-02697e6eab06d4f5-2b884fa97f13568a.zip

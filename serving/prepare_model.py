@@ -29,7 +29,12 @@ def relative_path(value: str) -> PurePosixPath:
     return path
 
 
-def prepare_model(archive_path: Path, config_path: Path = DEFAULT_CONFIG_PATH) -> None:
+def prepare_model(
+    archive_path: Path,
+    config_path: Path = DEFAULT_CONFIG_PATH,
+    *,
+    expected_version: str | None = None,
+) -> None:
     """Проверить новую версию, опубликовать её каталог и переключить конфигурацию."""
     serving_dir = config_path.parent
     serving_dir.mkdir(parents=True, exist_ok=True)
@@ -41,6 +46,10 @@ def prepare_model(archive_path: Path, config_path: Path = DEFAULT_CONFIG_PATH) -
         staging_dir = Path(temporary_dir)
         config_bytes = archive.read("serving/config.json")
         config = json.loads(config_bytes)
+        if expected_version is not None and config["model_version"] != expected_version:
+            raise ValueError(
+                f"Ожидалась версия {expected_version!r}, в архиве {config['model_version']!r}."
+            )
         manifest_path = relative_path(config["manifest_path"])
         if manifest_path.parts[:2] != ("models", config["model_version"]) or (
             len(manifest_path.parts) < 3
@@ -104,9 +113,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
     parser.add_argument("--config-path", type=Path, default=DEFAULT_CONFIG_PATH)
+    parser.add_argument("--expected-version")
     args = parser.parse_args()
     try:
-        prepare_model(args.archive, args.config_path)
+        prepare_model(
+            args.archive, args.config_path, expected_version=args.expected_version
+        )
     except (BadZipFile, KeyError, OSError, TypeError, ValueError) as error:
         parser.error(f"Не удалось подготовить модель: {error}")
 
