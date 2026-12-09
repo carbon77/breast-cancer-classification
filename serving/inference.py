@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import logging
 from pathlib import Path
 
 import numpy as np
@@ -9,6 +10,9 @@ import onnxruntime as ort
 from PIL import Image
 
 from busi import CLASSES
+from serving.heatmap import prepare_heatmap, render_overlay
+
+logger = logging.getLogger(__name__)
 
 
 def preprocess_image(
@@ -108,6 +112,7 @@ class BusiPredictor:
         self.std = std[:, None, None]
         self.input_name = manifest["input_name"]
         self.output_name = manifest["output_name"]
+        self.heatmap_model = None
         try:
             self.session = ort.InferenceSession(
                 model_bytes, providers=["CPUExecutionProvider"]
@@ -117,15 +122,51 @@ class BusiPredictor:
         except Exception as error:
             raise ValueError(f"Ошибка пробного CPU-инференса BUSI: {error}") from error
 
-    def predict(self, image: Image.Image) -> dict:
+        try:
+            self.heatmap_model = prepare_heatmap(
+                model_bytes,
+                self.model_name,
+                self.input_name,
+                self.output_name,
+                len(self.classes),
+            )
+        except Exception:
+            logger.exception(
+                "Не удалось подготовить тепловые карты для %s.", self.model_version
+            )
+
+    def predict(self, image: Image.Image, *, include_heatmap: bool = False) -> dict:
         """Классифицировать декодированное изображение."""
         images = preprocess_image(
             image, width=self.width, height=self.height, mean=self.mean, std=self.std
         )
         (logits,) = self.session.run([self.output_name], {self.input_name: images})
         predicted_class, probabilities = postprocess_logits(logits, self.classes)
-        return {
+        result = {
             "predicted_class": predicted_class,
             "probabilities": probabilities,
             "model_version": self.model_version,
+        }
+        if include_heatmap:
+            result["heatmap"] = self._heatmap(image, images, predicted_class)
+        return result
+
+    def _heatmap(
+        self, image: Image.Image, images: np.ndarray, predicted_class: str
+    ) -> dict:
+        if self.heatmap_model is None:
+            return {"available": False}
+        try:
+            importance = self.heatmap_model.saliency(
+                images, self.classes.index(predicted_class)
+            )
+            image_base64 = render_overlay(image, importance)
+        except Exception:
+            logger.exception("Не удалось построить тепловую карту BUSI.")
+            return {"available": False}
+        return {
+            "available": True,
+            "method": self.heatmap_model.method,
+            "format": "png",
+            "image_base64": image_base64,
         }

@@ -1,6 +1,7 @@
 """Интерфейс исследовательского прототипа BUSI."""
 
 import os
+from base64 import b64decode
 from io import BytesIO
 
 import httpx
@@ -14,6 +15,10 @@ CLASS_LABELS = {
     "normal": "Норма",
     "benign": "Доброкачественный",
     "malignant": "Злокачественный",
+}
+HEATMAP_LABELS = {
+    "grad-cam": "Grad-CAM",
+    "attention-rollout": "Attention Rollout",
 }
 INVALID_IMAGE = "Не удалось прочитать изображение. Выберите исправный PNG."
 UNSUPPORTED_IMAGE = "Поддерживаются только изображения PNG."
@@ -56,16 +61,17 @@ def decode_preview(content: bytes) -> Image.Image:
         raise ValueError(INVALID_IMAGE) from None
 
 
-def request_prediction(
-    content: bytes, filename: str
-) -> tuple[str, dict[str, float], str]:
+def request_inference(
+    content: bytes, filename: str, *, include_heatmap: bool = False
+) -> dict:
     api_url = os.environ.get("BUSI_API_URL", "").strip() or DEFAULT_API_URL
     prediction_url = f"{api_url.rstrip('/')}/api/v1/predict"
     try:
         response = httpx.post(
             prediction_url,
+            params={"include_heatmap": "true"} if include_heatmap else None,
             files={"file": (filename, content, "image/png")},
-            timeout=10,
+            timeout=60 if include_heatmap else 10,
         )
     except httpx.TimeoutException:
         raise ValueError("API не ответил вовремя. Повторите попытку.") from None
@@ -89,6 +95,13 @@ def request_prediction(
 
     if not isinstance(result, dict):
         raise ValueError(INVALID_RESPONSE)
+    return result
+
+
+def request_prediction(
+    content: bytes, filename: str
+) -> tuple[str, dict[str, float], str]:
+    result = request_inference(content, filename)
     predicted_class = result.get("predicted_class")
     probabilities = result.get("probabilities")
     model_version = result.get("model_version")
@@ -108,8 +121,34 @@ def request_prediction(
     return predicted_class, probabilities, model_version
 
 
+def request_heatmap(
+    content: bytes, filename: str, *, predicted_class: str, model_version: str
+) -> tuple[str, bytes]:
+    result = request_inference(content, filename, include_heatmap=True)
+    if (
+        result.get("model_version") != model_version
+        or result.get("predicted_class") != predicted_class
+    ):
+        raise ValueError("Результат модели изменился. Классифицируйте снимок повторно.")
+
+    heatmap = result.get("heatmap")
+    if not isinstance(heatmap, dict) or heatmap.get("available") is not True:
+        raise ValueError("Тепловая карта недоступна для этого результата.")
+
+    try:
+        method = heatmap["method"]
+        if heatmap["format"] != "png" or method not in HEATMAP_LABELS:
+            raise ValueError
+        overlay = b64decode(heatmap["image_base64"], validate=True)
+        decode_preview(overlay).close()
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("API вернул некорректную тепловую карту.") from None
+    return method, overlay
+
+
 def clear_prediction() -> None:
-    st.session_state.pop("prediction", None)
+    for key in ("prediction", "heatmap", "show_heatmap"):
+        st.session_state.pop(key, None)
 
 
 def main() -> None:
@@ -136,8 +175,9 @@ def main() -> None:
         except ValueError as error:
             st.error(str(error))
             return
+        preview_area = st.empty()
         with preview:
-            st.image(preview, caption="Исходный снимок", output_format="PNG")
+            preview_area.image(preview, caption="Исходный снимок", output_format="PNG")
         submitted = st.button("Классифицировать", type="primary")
 
     with results_column:
@@ -157,6 +197,35 @@ def main() -> None:
             for label, title in CLASS_LABELS.items():
                 st.metric(title, f"{probabilities[label]:.1%}")
             st.text(f"Версия модели — {model_version}")
+
+            if st.toggle("Показать тепловую карту", key="show_heatmap"):
+                try:
+                    if "heatmap" not in st.session_state:
+                        with st.spinner("Строим тепловую карту…"):
+                            st.session_state.heatmap = request_heatmap(
+                                content,
+                                uploaded.name,
+                                predicted_class=predicted_class,
+                                model_version=model_version,
+                            )
+                except ValueError as error:
+                    st.warning(str(error))
+                else:
+                    method, overlay = st.session_state.heatmap
+                    if method == "grad-cam":
+                        target = CLASS_LABELS[predicted_class]
+                        description = "Цвет показывает области, поддерживающие оценку этого класса."
+                    else:
+                        target = "внимание токена CLS"
+                        description = (
+                            "Цвет показывает распределение внимания по участкам снимка."
+                        )
+                    preview_area.image(
+                        overlay,
+                        caption=f"{HEATMAP_LABELS[method]} · {target}",
+                        output_format="PNG",
+                    )
+                    st.caption(f"{description} Границы образования оценивают отдельно.")
 
 
 if __name__ == "__main__":

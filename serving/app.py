@@ -11,11 +11,12 @@ from time import perf_counter
 from typing import Annotated, Literal
 from uuid import uuid4
 
-from fastapi import FastAPI, File, HTTPException, Request, Response, UploadFile
+from fastapi import FastAPI, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
 from PIL import Image
 from pydantic import BaseModel, Field
 
+from serving.heatmap import HeatmapMethod
 from serving.inference import BusiPredictor
 from serving.prepare_model import DEFAULT_CONFIG_PATH
 
@@ -40,10 +41,28 @@ class ClassProbabilities(BaseModel):
     malignant: Probability
 
 
+class HeatmapImageResponse(BaseModel):
+    available: Literal[True]
+    method: HeatmapMethod
+    format: Literal["png"]
+    image_base64: str
+
+
+class HeatmapUnavailableResponse(BaseModel):
+    available: Literal[False]
+
+
 class PredictionResponse(BaseModel):
     predicted_class: Literal["normal", "benign", "malignant"]
     probabilities: ClassProbabilities
     model_version: str
+    heatmap: (
+        Annotated[
+            HeatmapImageResponse | HeatmapUnavailableResponse,
+            Field(discriminator="available"),
+        ]
+        | None
+    ) = None
 
 
 class ImageErrorResponse(BaseModel):
@@ -58,7 +77,7 @@ class ModelInfoResponse(BaseModel):
     model_name: str | None
     model_version: str
     classes: tuple[str, ...]
-    heatmap_available: bool = False
+    heatmap_available: bool
 
 
 def create_app(config_path: Path | str | None = None) -> FastAPI:
@@ -125,6 +144,7 @@ def create_app(config_path: Path | str | None = None) -> FastAPI:
             model_name=predictor.model_name,
             model_version=predictor.model_version,
             classes=predictor.classes,
+            heatmap_available=predictor.heatmap_model is not None,
         )
 
     @app.post(
@@ -133,6 +153,7 @@ def create_app(config_path: Path | str | None = None) -> FastAPI:
         summary="Классифицировать один снимок",
         max_body_size=MAX_REQUEST_BYTES,
         response_model=PredictionResponse,
+        response_model_exclude_none=True,
         responses={
             200: {
                 "content": {
@@ -175,6 +196,12 @@ def create_app(config_path: Path | str | None = None) -> FastAPI:
         file: Annotated[
             UploadFile, File(description="Файл PNG до 10 МиБ и 16 мегапикселей.")
         ],
+        include_heatmap: Annotated[
+            bool,
+            Query(
+                description="Построить PNG-наложение Grad-CAM или Attention Rollout."
+            ),
+        ] = False,
     ) -> dict:
         """Принимает один PNG. Общий размер multipart-запроса ограничен 11 МиБ."""
         if file.size is not None and file.size > MAX_FILE_BYTES:
@@ -195,7 +222,9 @@ def create_app(config_path: Path | str | None = None) -> FastAPI:
             except (OSError, SyntaxError, ValueError):
                 raise HTTPException(status_code=400, detail=INVALID_IMAGE) from None
 
-            return request.state.predictor.predict(image)
+            return request.state.predictor.predict(
+                image, include_heatmap=include_heatmap
+            )
 
     return app
 
