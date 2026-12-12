@@ -18,7 +18,11 @@ MAX_OVERLAY_SIDE = 1024
 
 
 def grad_cam(features: np.ndarray, class_weights: np.ndarray) -> np.ndarray:
-    """Grad-CAM для выхода перед глобальным усреднением и линейной головой."""
+    """Построить карту Grad-CAM формы (H, W) для выбранного класса.
+
+    Признаки (C, H, W) берутся перед глобальным усреднением. Веса (C,)
+    соответствуют одному классу линейной головы. Отрицательные суммы обнуляются.
+    """
     _, height, width = features.shape
     # d(logit)/d(features[c, y, x]) одинаков для всех позиций канала c.
     gradients = class_weights / (height * width)
@@ -28,7 +32,12 @@ def grad_cam(features: np.ndarray, class_weights: np.ndarray) -> np.ndarray:
 def attention_rollout(
     attention_layers: list[np.ndarray], patch_grid: tuple[int, int]
 ) -> np.ndarray:
-    """Распространить внимание от CLS к патчам через все блоки ViT."""
+    """Распространить внимание от CLS к патчам и вернуть карту формы (H, W).
+
+    Каждый блок ViT Tiny даёт массив (1, 3, T, T), где T = 1 + H * W.
+    Головы усредняются, затем учитываются остаточные связи и перемножаются
+    нормированные матрицы блоков. Из строки CLS берутся значения для патчей.
+    """
     tokens = 1 + patch_grid[0] * patch_grid[1]
     identity = np.eye(tokens, dtype=np.float32)
     joint = identity
@@ -46,24 +55,30 @@ def attention_rollout(
 
 @dataclass(frozen=True)
 class GradCamModel:
+    """Подграф признаков ONNX и веса линейной головы для Grad-CAM."""
+
     method: ClassVar[HeatmapMethod] = "grad-cam"
     session: ort.InferenceSession
     input_name: str
     class_weights: np.ndarray
 
     def saliency(self, images: np.ndarray, class_index: int) -> np.ndarray:
+        """Извлечь признаки снимка и построить карту для класса class_index."""
         (features,) = self.session.run(None, {self.input_name: images})
         return grad_cam(features[0], self.class_weights[class_index])
 
 
 @dataclass(frozen=True)
 class AttentionRolloutModel:
+    """Подграф внимания ONNX и размеры сетки патчей ViT Tiny."""
+
     method: ClassVar[HeatmapMethod] = "attention-rollout"
     session: ort.InferenceSession
     input_name: str
     patch_grid: tuple[int, int]
 
     def saliency(self, images: np.ndarray, _class_index: int) -> np.ndarray:
+        """Вернуть карту внимания CLS к патчам, общую для всех классов."""
         layers = self.session.run(None, {self.input_name: images})
         return attention_rollout(layers, self.patch_grid)
 
@@ -71,6 +86,7 @@ class AttentionRolloutModel:
 def extract_session(
     model: onnx.ModelProto, input_name: str, outputs: list[str]
 ) -> ort.InferenceSession:
+    """Извлечь подграф до указанных выходов ONNX и открыть CPU-сессию."""
     extracted = Extractor(model).extract_model([input_name], outputs)
     options = ort.SessionOptions()
     options.intra_op_num_threads = 2
@@ -88,6 +104,7 @@ def prepare_heatmap(
     output_name: str,
     class_count: int,
 ) -> GradCamModel | AttentionRolloutModel | None:
+    """Подготовить Grad-CAM для CNN, Attention Rollout для ViT Tiny или вернуть None."""
     if model_name not in ("baseline", "resnet18", "vit_tiny"):
         return None
 
@@ -100,6 +117,11 @@ def prepare_heatmap(
 def prepare_grad_cam(
     model: onnx.ModelProto, input_name: str, output_name: str, class_count: int
 ) -> GradCamModel:
+    """Найти признаки до GlobalAveragePool и веса Gemm для каждого класса.
+
+    Ожидается цепочка GlobalAveragePool, Flatten, Gemm. Веса Gemm приводятся
+    к форме (классы, каналы) с учётом транспонирования и коэффициента alpha.
+    """
     producers = {output: node for node in model.graph.node for output in node.output}
     head = producers[output_name]
     flatten = producers[head.input[0]]
@@ -138,6 +160,10 @@ def prepare_grad_cam(
 
 
 def prepare_rollout(model: onnx.ModelProto, input_name: str) -> AttentionRolloutModel:
+    """Собрать выходы Softmax всех 12 блоков и определить сетку патчей ViT Tiny.
+
+    Размер сетки читается из формы выхода свёртки, разбивающей снимок на патчи.
+    """
     attention_outputs = {}
     for node in model.graph.node:
         match = re.search(r"(?:^|/)blocks\.(\d+)/attn/Softmax$", node.name)
@@ -166,7 +192,11 @@ def prepare_rollout(model: onnx.ModelProto, input_name: str) -> AttentionRollout
 
 
 def render_overlay(image: Image.Image, importance: np.ndarray) -> str:
-    """Вернуть PNG с полупрозрачной картой поверх исходного изображения."""
+    """Вернуть PNG с полупрозрачной картой поверх снимка в виде строки base64.
+
+    Непрозрачность цвета масштабируется по максимуму карты. Длинная сторона
+    изображения ограничена 1024 пикселями.
+    """
     if not np.isfinite(importance).all():
         raise ValueError("Тепловая карта содержит неконечные значения.")
     peak = importance.max()

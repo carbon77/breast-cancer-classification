@@ -23,6 +23,7 @@ def preprocess_image(
     mean: np.ndarray,
     std: np.ndarray,
 ) -> np.ndarray:
+    """Масштабировать снимок и вернуть нормализованный RGB-тензор (1, 3, H, W)."""
     with (
         image.convert("RGB") as rgb,
         rgb.resize((width, height), Image.Resampling.BILINEAR) as resized,
@@ -34,6 +35,7 @@ def preprocess_image(
 def postprocess_logits(
     logits: np.ndarray, classes: tuple[str, ...]
 ) -> tuple[str, dict[str, float]]:
+    """Вернуть класс с наибольшей вероятностью и распределение после softmax."""
     if logits.shape != (1, len(classes)) or not np.isfinite(logits).all():
         raise ValueError(
             "Выход ONNX должен содержать конечные логиты для каждого класса."
@@ -56,6 +58,7 @@ class BusiPredictor:
         model_path: Path | str | None = None,
         expected_version: str | None = None,
     ):
+        """Проверить артефакт и загрузить ONNX-модель с пробным CPU-инференсом."""
         config_path = Path(config_path)
         config = json.loads(config_path.read_text(encoding="utf-8"))
         manifest_path = config_path.parent / config["manifest_path"]
@@ -136,7 +139,7 @@ class BusiPredictor:
             )
 
     def predict(self, image: Image.Image, *, include_heatmap: bool = False) -> dict:
-        """Классифицировать декодированное изображение."""
+        """Вернуть результат классификации и по запросу добавить тепловую карту."""
         images = preprocess_image(
             image, width=self.width, height=self.height, mean=self.mean, std=self.std
         )
@@ -154,6 +157,7 @@ class BusiPredictor:
     def _heatmap(
         self, image: Image.Image, images: np.ndarray, predicted_class: str
     ) -> dict:
+        """Вернуть PNG-карту в base64 или признак её недоступности."""
         if self.heatmap_model is None:
             return {"available": False}
         try:
