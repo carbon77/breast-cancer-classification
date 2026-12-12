@@ -1,6 +1,7 @@
 import json
 import os
 import unittest
+from base64 import b64decode
 from contextlib import closing
 from io import BytesIO
 from pathlib import Path
@@ -11,7 +12,12 @@ from fastapi.testclient import TestClient
 from PIL import Image, PngImagePlugin
 
 from serving.app import MAX_FILE_BYTES, MAX_REQUEST_BYTES, UPLOAD_TOO_LARGE, create_app
-from tests.fixture_model import FIXTURE_CONFIG, FIXTURE_VERSION, fixture_png
+from tests.fixture_model import (
+    FIXTURE_CONFIG,
+    FIXTURE_VERSION,
+    fixture_png,
+    grad_cam_config,
+)
 
 PREDICT_URL = "/api/v1/predict"
 
@@ -133,6 +139,10 @@ class PredictionTest(unittest.TestCase):
         ]
         self.assertEqual(upload_schema["required"], ["file"])
         self.assertIn("file", upload_schema["properties"])
+        self.assertIn(
+            "include_heatmap",
+            [parameter["name"] for parameter in operation["parameters"]],
+        )
         self.assertEqual(
             set(operation["responses"]), {"200", "400", "413", "415", "422"}
         )
@@ -205,6 +215,7 @@ class PredictionTest(unittest.TestCase):
             )
             self.assertEqual(response.status_code, 200)
             result = response.json()
+            self.assertNotIn("heatmap", result)
             self.assertEqual(result["predicted_class"], "malignant")
             self.assertEqual(result["model_version"], FIXTURE_VERSION)
             self.assertAlmostEqual(sum(result["probabilities"].values()), 1.0)
@@ -223,6 +234,66 @@ class PredictionTest(unittest.TestCase):
             self.assertEqual(set(record), {"request_id", "status_code", "duration_ms"})
             self.assertRegex(record["request_id"], r"^[0-9a-f]{32}$")
             self.assertGreaterEqual(record["duration_ms"], 0)
+
+    def test_optional_heatmap_highlights_evidence_for_predicted_class(self):
+        with BytesIO() as stream, Image.new("RGB", (12, 8)) as scan:
+            scan.paste((96, 0, 0), (0, 0, 6, 8))
+            scan.paste((0, 0, 255), (6, 0, 12, 8))
+            scan.save(stream, format="PNG")
+            files = {"file": ("scan.png", stream.getvalue(), "image/png")}
+
+        with (
+            TemporaryDirectory() as directory,
+            TestClient(create_app(grad_cam_config(Path(directory)))) as client,
+        ):
+            self.assertTrue(client.get("/model-info").json()["heatmap_available"])
+            plain = client.post(PREDICT_URL, files=files)
+            explained = client.post(
+                PREDICT_URL, params={"include_heatmap": "true"}, files=files
+            )
+        self.assertEqual(plain.status_code, 200, plain.text)
+        self.assertEqual(explained.status_code, 200, explained.text)
+        result = explained.json()
+        heatmap = result.pop("heatmap")
+        self.assertEqual(result, plain.json())
+        self.assertEqual(result["predicted_class"], "malignant")
+        self.assertTrue(heatmap["available"])
+        self.assertEqual(heatmap["method"], "grad-cam")
+        self.assertEqual(heatmap["format"], "png")
+        with Image.open(
+            BytesIO(b64decode(heatmap["image_base64"], validate=True))
+        ) as overlay:
+            self.assertEqual(overlay.format, "PNG")
+            self.assertEqual(overlay.size, (12, 8))
+            self.assertEqual(overlay.getpixel((1, 4)), (96, 0, 0))
+            self.assertNotEqual(overlay.getpixel((10, 4)), (0, 0, 255))
+
+    def test_heatmap_failure_preserves_prediction(self):
+        files = {"file": ("scan.png", fixture_png(), "image/png")}
+        with (
+            TemporaryDirectory() as directory,
+            TestClient(create_app(grad_cam_config(Path(directory)))) as client,
+            patch("serving.inference.render_overlay", side_effect=ValueError),
+            self.assertLogs("serving.inference", level="ERROR"),
+        ):
+            plain = client.post(PREDICT_URL, files=files)
+            explained = client.post(
+                PREDICT_URL, params={"include_heatmap": "true"}, files=files
+            )
+        self.assertEqual(plain.status_code, 200, plain.text)
+        self.assertEqual(explained.status_code, 200, explained.text)
+        self.assertEqual(
+            explained.json(), {**plain.json(), "heatmap": {"available": False}}
+        )
+
+    def test_heatmap_is_unavailable_for_an_unsupported_model(self):
+        files = {"file": ("scan.png", fixture_png(), "image/png")}
+        with TestClient(create_app(FIXTURE_CONFIG)) as client:
+            response = client.post(
+                PREDICT_URL, params={"include_heatmap": "true"}, files=files
+            )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["heatmap"], {"available": False})
 
     def test_explicit_onnx_path_and_expected_version(self):
         with TemporaryDirectory() as directory:

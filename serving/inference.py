@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import logging
 from pathlib import Path
 
 import numpy as np
@@ -9,6 +10,9 @@ import onnxruntime as ort
 from PIL import Image
 
 from busi import CLASSES
+from serving.heatmap import prepare_heatmap, render_overlay
+
+logger = logging.getLogger(__name__)
 
 
 def preprocess_image(
@@ -19,6 +23,7 @@ def preprocess_image(
     mean: np.ndarray,
     std: np.ndarray,
 ) -> np.ndarray:
+    """Масштабировать снимок и вернуть нормализованный RGB-тензор (1, 3, H, W)."""
     with (
         image.convert("RGB") as rgb,
         rgb.resize((width, height), Image.Resampling.BILINEAR) as resized,
@@ -30,6 +35,7 @@ def preprocess_image(
 def postprocess_logits(
     logits: np.ndarray, classes: tuple[str, ...]
 ) -> tuple[str, dict[str, float]]:
+    """Вернуть класс с наибольшей вероятностью и распределение после softmax."""
     if logits.shape != (1, len(classes)) or not np.isfinite(logits).all():
         raise ValueError(
             "Выход ONNX должен содержать конечные логиты для каждого класса."
@@ -52,6 +58,7 @@ class BusiPredictor:
         model_path: Path | str | None = None,
         expected_version: str | None = None,
     ):
+        """Проверить артефакт и загрузить ONNX-модель с пробным CPU-инференсом."""
         config_path = Path(config_path)
         config = json.loads(config_path.read_text(encoding="utf-8"))
         manifest_path = config_path.parent / config["manifest_path"]
@@ -108,6 +115,7 @@ class BusiPredictor:
         self.std = std[:, None, None]
         self.input_name = manifest["input_name"]
         self.output_name = manifest["output_name"]
+        self.heatmap_model = None
         try:
             self.session = ort.InferenceSession(
                 model_bytes, providers=["CPUExecutionProvider"]
@@ -117,15 +125,52 @@ class BusiPredictor:
         except Exception as error:
             raise ValueError(f"Ошибка пробного CPU-инференса BUSI: {error}") from error
 
-    def predict(self, image: Image.Image) -> dict:
-        """Классифицировать декодированное изображение."""
+        try:
+            self.heatmap_model = prepare_heatmap(
+                model_bytes,
+                self.model_name,
+                self.input_name,
+                self.output_name,
+                len(self.classes),
+            )
+        except Exception:
+            logger.exception(
+                "Не удалось подготовить тепловые карты для %s.", self.model_version
+            )
+
+    def predict(self, image: Image.Image, *, include_heatmap: bool = False) -> dict:
+        """Вернуть результат классификации и по запросу добавить тепловую карту."""
         images = preprocess_image(
             image, width=self.width, height=self.height, mean=self.mean, std=self.std
         )
         (logits,) = self.session.run([self.output_name], {self.input_name: images})
         predicted_class, probabilities = postprocess_logits(logits, self.classes)
-        return {
+        result = {
             "predicted_class": predicted_class,
             "probabilities": probabilities,
             "model_version": self.model_version,
+        }
+        if include_heatmap:
+            result["heatmap"] = self._heatmap(image, images, predicted_class)
+        return result
+
+    def _heatmap(
+        self, image: Image.Image, images: np.ndarray, predicted_class: str
+    ) -> dict:
+        """Вернуть PNG-карту в base64 или признак её недоступности."""
+        if self.heatmap_model is None:
+            return {"available": False}
+        try:
+            importance = self.heatmap_model.saliency(
+                images, self.classes.index(predicted_class)
+            )
+            image_base64 = render_overlay(image, importance)
+        except Exception:
+            logger.exception("Не удалось построить тепловую карту BUSI.")
+            return {"available": False}
+        return {
+            "available": True,
+            "method": self.heatmap_model.method,
+            "format": "png",
+            "image_base64": image_base64,
         }
