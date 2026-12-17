@@ -30,13 +30,17 @@ Kaggle Breast Ultrasound Images Dataset
       Оценка и выбор лучшей модели
                 |
                 v
- Checkpoint + preprocessing config + metrics
+ Checkpoint + preprocessing config + metrics (MLflow)
+                |
+                v
+       Версионированный ONNX + манифест (DVC)
                 |
                 v
  FastAPI: validate -> preprocess -> predict
                 |
                 v
- Streamlit: класс + оценки + версия + disclaimer
+ Streamlit: класс + оценки + версия + предупреждение
+                   и тепловая карта по запросу
 ```
 
 ## Правила разделения
