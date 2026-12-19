@@ -1,6 +1,6 @@
 # План внедрения наблюдаемости
 
-Цель — по одному дашборду понять, доступно ли приложение, как долго оно отвечает и где искать причину сбоя. План опирается на практическую работу 15 «Мониторинг, Grafana». Сейчас у API есть `/health` и JSON-лог запросов, у Streamlit есть проверка готовности. Стек мониторинга предстоит добавить.
+Цель — по одному дашборду понять, доступно ли приложение, как долго оно отвечает и где искать причину сбоя. Стек мониторинга опирается на практическую работу 15 «Мониторинг, Grafana».
 
 ## Какие метрики собирать
 
@@ -36,11 +36,20 @@ Macro-F1 и Recall `malignant` остаются в отчётах MLflow по р
 
 ## Как проверить
 
-После реализации подготовить артефакт модели по [инструкции запуска API](../serving/README.md#запуск-через-docker-compose). Использовать открытые снимки BUSI. Из корня проекта выполнить:
+Подготовьте артефакт модели по [инструкции запуска API](../serving/README.md#запуск-через-docker-compose). Для проверки используйте открытые снимки BUSI. Выполните команды из корня проекта.
 
 ```powershell
 docker compose -p busi-serving -f compose.serving.yaml -f compose.observability.yaml config --quiet
 docker compose -p busi-serving -f compose.serving.yaml -f compose.observability.yaml up -d --build --wait
+```
+
+Откройте [дашборд BUSI](http://127.0.0.1:3000/d/busi-observability), [цели Prometheus](http://127.0.0.1:9090/targets) и [Alertmanager](http://127.0.0.1:9093). Grafana создаёт источник данных и дашборд при старте. При первом входе в новую Grafana используйте `admin` / `admin` и задайте пароль. Метрики CPU и памяти процесса доступны в Linux-контейнере.
+
+Проверка правил из корня проекта в PowerShell.
+
+```powershell
+docker compose -p busi-serving -f compose.serving.yaml -f compose.observability.yaml exec -T prometheus promtool check config /etc/prometheus/prometheus.yml
+docker run --rm --mount "type=bind,source=$($PWD.Path)/observability/prometheus,target=/config,readonly" --workdir /config --entrypoint /bin/promtool prom/prometheus:v3.17.0 test rules alerts.test.yml
 ```
 
 | Действие | Ожидаемый результат |

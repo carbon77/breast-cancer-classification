@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 from PIL import Image, PngImagePlugin
+from prometheus_client.parser import text_string_to_metric_families
 
 from serving.app import MAX_FILE_BYTES, MAX_REQUEST_BYTES, UPLOAD_TOO_LARGE, create_app
 from tests.fixture_model import (
@@ -59,6 +60,7 @@ class PredictionTest(unittest.TestCase):
             patch("serving.app.BusiPredictor", autospec=True) as load_predictor,
         ):
             predictor = load_predictor.return_value
+            predictor.model_version = PREDICTION["model_version"]
             predictor.predict.return_value = PREDICTION
             with TestClient(create_app(config_path)) as client:
                 load_predictor.assert_called_once_with(
@@ -76,6 +78,7 @@ class PredictionTest(unittest.TestCase):
 
     def test_enforces_upload_limits(self):
         with patch("serving.app.BusiPredictor", autospec=True) as load_predictor:
+            load_predictor.return_value.model_version = PREDICTION["model_version"]
             load_predictor.return_value.predict.return_value = PREDICTION
             with TestClient(create_app()) as client:
                 for data, status in (
@@ -117,10 +120,7 @@ class PredictionTest(unittest.TestCase):
             self.assertEqual(load_predictor.return_value.predict.call_count, 3)
 
     def test_swagger_describes_http_contract(self):
-        with (
-            patch("serving.app.BusiPredictor", autospec=True),
-            TestClient(create_app()) as client,
-        ):
+        with TestClient(create_app(FIXTURE_CONFIG)) as client:
             docs = client.get("/docs")
             self.assertEqual(docs.status_code, 200)
             self.assertIn("Swagger UI", docs.text)
@@ -159,6 +159,7 @@ class PredictionTest(unittest.TestCase):
         bad_crc[idat_offset + 4 + idat_length] ^= 0xFF
 
         with patch("serving.app.BusiPredictor", autospec=True) as load_predictor:
+            load_predictor.return_value.model_version = PREDICTION["model_version"]
             with TestClient(create_app()) as client:
                 for data, status in (
                     (b"", 400),
@@ -209,11 +210,14 @@ class PredictionTest(unittest.TestCase):
                 },
             )
 
+            request_id = "0ea2b1d1-2bf3-4f82-a5d1-89bdbcf4c67f"
             response = client.post(
                 PREDICT_URL,
+                headers={"X-Request-ID": request_id},
                 files={"file": ("private-scan.png", fixture_png(), "image/png")},
             )
             self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.headers["X-Request-ID"], request_id)
             result = response.json()
             self.assertNotIn("heatmap", result)
             self.assertEqual(result["predicted_class"], "malignant")
@@ -221,19 +225,86 @@ class PredictionTest(unittest.TestCase):
             self.assertAlmostEqual(sum(result["probabilities"].values()), 1.0)
             bad_response = client.post(
                 PREDICT_URL,
+                headers={"X-Request-ID": "private-untrusted-id"},
                 files={"file": ("private-scan.png", b"private-content", "image/png")},
             )
             self.assertEqual(bad_response.status_code, 400)
+            self.assertRegex(bad_response.headers["X-Request-ID"], r"^[0-9a-f]{32}$")
 
         records = [json.loads(record.getMessage()) for record in captured.records]
         self.assertEqual(
             [record["status_code"] for record in records], [200, 200, 200, 400]
         )
         self.assertEqual(len({record["request_id"] for record in records}), 4)
-        for record in records:
-            self.assertEqual(set(record), {"request_id", "status_code", "duration_ms"})
-            self.assertRegex(record["request_id"], r"^[0-9a-f]{32}$")
+        for record, reply, route in zip(
+            records,
+            (health, info, response, bad_response),
+            ("/health", "/model-info", PREDICT_URL, PREDICT_URL),
+            strict=True,
+        ):
+            self.assertEqual(
+                set(record), {"request_id", "route", "status_code", "duration_ms"}
+            )
+            self.assertEqual(record["request_id"], reply.headers["X-Request-ID"])
+            self.assertEqual(record["route"], route)
             self.assertGreaterEqual(record["duration_ms"], 0)
+
+    def test_metrics_distinguish_http_outcomes_and_do_not_double_count_scans(self):
+        files = {"file": ("private-scan.png", fixture_png(), "image/png")}
+        with TestClient(
+            create_app(FIXTURE_CONFIG), raise_server_exceptions=False
+        ) as client:
+            self.assertEqual(client.get("/health").status_code, 200)
+            self.assertEqual(client.post(PREDICT_URL, files=files).status_code, 200)
+            explained = client.post(f"{PREDICT_URL}?include_heatmap=yes", files=files)
+            self.assertFalse(explained.json()["heatmap"]["available"])
+            invalid_file = client.post(
+                PREDICT_URL, files={"file": ("scan.png", b"broken")}
+            )
+            self.assertEqual(invalid_file.status_code, 400)
+            invalid_query = client.post(
+                f"{PREDICT_URL}?include_heatmap=private", files=files
+            )
+            self.assertEqual(invalid_query.status_code, 422)
+            with patch("serving.inference.preprocess_image", side_effect=RuntimeError):
+                failed = client.post(PREDICT_URL, files=files)
+            self.assertEqual(failed.status_code, 500)
+            self.assertRegex(failed.headers["X-Request-ID"], r"^[0-9a-f]{32}$")
+            response = client.get("/metrics")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.headers["Content-Type"].startswith("text/plain"))
+        samples = {
+            (sample.name, frozenset(sample.labels.items())): sample.value
+            for family in text_string_to_metric_families(response.text)
+            for sample in family.samples
+        }
+
+        def metric(name: str, **labels: str) -> float:
+            return samples[name, frozenset(labels.items())]
+
+        for code, mode in (
+            ("200", "false"),
+            ("200", "true"),
+            ("400", "false"),
+            ("422", "invalid"),
+            ("500", "false"),
+        ):
+            self.assertEqual(
+                metric(
+                    "busi_http_requests_total", status_code=code, include_heatmap=mode
+                ),
+                1,
+            )
+        self.assertEqual(metric("busi_model_info", model_version=FIXTURE_VERSION), 1)
+        self.assertEqual(metric("busi_inference_duration_seconds_count"), 2)
+        self.assertEqual(metric("busi_prediction_score_count"), 1)
+        self.assertEqual(
+            metric("busi_predictions_total", predicted_class="malignant"), 1
+        )
+        self.assertEqual(metric("busi_heatmaps_available_total"), 0)
+        self.assertEqual(metric("busi_input_size_pixels_count", dimension="width"), 2)
+        self.assertNotIn("private", response.text)
 
     def test_optional_heatmap_highlights_evidence_for_predicted_class(self):
         with BytesIO() as stream, Image.new("RGB", (12, 8)) as scan:
@@ -251,6 +322,7 @@ class PredictionTest(unittest.TestCase):
             explained = client.post(
                 PREDICT_URL, params={"include_heatmap": "true"}, files=files
             )
+            metrics = client.get("/metrics")
         self.assertEqual(plain.status_code, 200, plain.text)
         self.assertEqual(explained.status_code, 200, explained.text)
         result = explained.json()
@@ -258,6 +330,7 @@ class PredictionTest(unittest.TestCase):
         self.assertEqual(result, plain.json())
         self.assertEqual(result["predicted_class"], "malignant")
         self.assertTrue(heatmap["available"])
+        self.assertIn("busi_heatmaps_available_total 1.0", metrics.text)
         self.assertEqual(heatmap["method"], "grad-cam")
         self.assertEqual(heatmap["format"], "png")
         with Image.open(

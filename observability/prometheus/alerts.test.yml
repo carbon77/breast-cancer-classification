@@ -1,0 +1,118 @@
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 15s
+
+tests:
+  # Недоступность API, выдержка в минуту и последующее восстановление.
+  - interval: 15s
+    input_series:
+      - series: 'probe_success{job="busi-readiness",instance="http://api:8000/health",service="api"}'
+        values: '1 0x5 1+0x5'
+      - series: 'probe_success{job="busi-readiness",instance="http://frontend:8501/_stcore/health",service="frontend"}'
+        values: '1+0x12'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: BusiServiceUnavailable
+        exp_alerts: []
+      - eval_time: 1m15s
+        alertname: BusiServiceUnavailable
+        exp_alerts:
+          - exp_labels:
+              instance: 'http://api:8000/health'
+              job: busi-readiness
+              service: api
+              severity: critical
+            exp_annotations:
+              summary: 'Сервис api не проходит проверку готовности'
+              description: 'Проверьте состояние контейнера, его логи и статус цели Blackbox Exporter.'
+      - eval_time: 1m45s
+        alertname: BusiServiceUnavailable
+        exp_alerts: []
+
+  # Доля 5xx и p95 выше порога при достаточном трафике.
+  - interval: 15s
+    input_series:
+      - series: 'busi_http_requests_total{job="busi-api",status_code="200",include_heatmap="false"}'
+        values: '0+4x48'
+      - series: 'busi_http_requests_total{job="busi-api",status_code="500",include_heatmap="false"}'
+        values: '0+1x48'
+      - series: 'busi_http_request_duration_seconds_bucket{job="busi-api",include_heatmap="false",le="3"}'
+        values: '0+0x48'
+      - series: 'busi_http_request_duration_seconds_bucket{job="busi-api",include_heatmap="false",le="5"}'
+        values: '0+5x48'
+      - series: 'busi_http_request_duration_seconds_bucket{job="busi-api",include_heatmap="false",le="+Inf"}'
+        values: '0+5x48'
+      - series: 'busi_http_request_duration_seconds_count{job="busi-api",include_heatmap="false"}'
+        values: '0+5x48'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: BusiHighPredictionErrorRate
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: BusiSlowPrediction
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: BusiHighPredictionErrorRate
+        exp_alerts:
+          - exp_labels: {service: api, severity: warning}
+            exp_annotations:
+              summary: 'Доля HTTP 5xx классификации выше 5%'
+              description: 'Сверьте ошибки на дашборде с JSON-логами API по request_id.'
+      - eval_time: 8m
+        alertname: BusiSlowPrediction
+        exp_alerts:
+          - exp_labels: {service: api, severity: warning}
+            exp_annotations:
+              summary: 'p95 классификации без карты выше 3 секунд'
+              description: 'Сравните время HTTP-ответов с временем инференса, CPU и памятью API.'
+
+  # Доля 5xx ниже порога. Медленные запросы с картой не влияют на p95 без карты.
+  - interval: 15s
+    input_series:
+      - series: 'busi_http_requests_total{job="busi-api",status_code="200",include_heatmap="false"}'
+        values: '0+25x48'
+      - series: 'busi_http_requests_total{job="busi-api",status_code="500",include_heatmap="false"}'
+        values: '0+1x48'
+      - series: 'busi_http_request_duration_seconds_bucket{job="busi-api",include_heatmap="false",le="3"}'
+        values: '0+26x48'
+      - series: 'busi_http_request_duration_seconds_bucket{job="busi-api",include_heatmap="false",le="+Inf"}'
+        values: '0+26x48'
+      - series: 'busi_http_request_duration_seconds_count{job="busi-api",include_heatmap="false"}'
+        values: '0+26x48'
+      - series: 'busi_http_request_duration_seconds_bucket{job="busi-api",include_heatmap="true",le="3"}'
+        values: '0+0x48'
+      - series: 'busi_http_request_duration_seconds_bucket{job="busi-api",include_heatmap="true",le="5"}'
+        values: '0+100x48'
+      - series: 'busi_http_request_duration_seconds_bucket{job="busi-api",include_heatmap="true",le="+Inf"}'
+        values: '0+100x48'
+      - series: 'busi_http_request_duration_seconds_count{job="busi-api",include_heatmap="true"}'
+        values: '0+100x48'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: BusiHighPredictionErrorRate
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: BusiSlowPrediction
+        exp_alerts: []
+
+  # Выше обоих порогов, но за пять минут было меньше 20 запросов.
+  - interval: 1m
+    input_series:
+      - series: 'busi_http_requests_total{job="busi-api",status_code="500",include_heatmap="false"}'
+        values: '0+1x12'
+      - series: 'busi_http_request_duration_seconds_bucket{job="busi-api",include_heatmap="false",le="3"}'
+        values: '0+0x12'
+      - series: 'busi_http_request_duration_seconds_bucket{job="busi-api",include_heatmap="false",le="5"}'
+        values: '0+1x12'
+      - series: 'busi_http_request_duration_seconds_bucket{job="busi-api",include_heatmap="false",le="+Inf"}'
+        values: '0+1x12'
+      - series: 'busi_http_request_duration_seconds_count{job="busi-api",include_heatmap="false"}'
+        values: '0+1x12'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: BusiHighPredictionErrorRate
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: BusiSlowPrediction
+        exp_alerts: []

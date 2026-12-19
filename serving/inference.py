@@ -3,7 +3,9 @@
 import hashlib
 import json
 import logging
+from collections.abc import Callable
 from pathlib import Path
+from time import perf_counter
 
 import numpy as np
 import onnxruntime as ort
@@ -138,13 +140,22 @@ class BusiPredictor:
                 "Не удалось подготовить тепловые карты для %s.", self.model_version
             )
 
-    def predict(self, image: Image.Image, *, include_heatmap: bool = False) -> dict:
+    def predict(
+        self,
+        image: Image.Image,
+        *,
+        include_heatmap: bool = False,
+        observe_inference: Callable[[float], None] | None = None,
+    ) -> dict:
         """Вернуть результат классификации и по запросу добавить тепловую карту."""
+        started = perf_counter()
         images = preprocess_image(
             image, width=self.width, height=self.height, mean=self.mean, std=self.std
         )
         (logits,) = self.session.run([self.output_name], {self.input_name: images})
         predicted_class, probabilities = postprocess_logits(logits, self.classes)
+        if observe_inference is not None:
+            observe_inference(perf_counter() - started)
         result = {
             "predicted_class": predicted_class,
             "probabilities": probabilities,
