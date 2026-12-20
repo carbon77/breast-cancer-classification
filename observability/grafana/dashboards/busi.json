@@ -2,7 +2,7 @@
   "uid": "busi-observability",
   "title": "BUSI · Наблюдаемость",
   "schemaVersion": 41,
-  "version": 1,
+  "version": 2,
   "tags": [
     "BUSI"
   ],
@@ -13,6 +13,19 @@
   },
   "panels": [
     {
+      "id": 16,
+      "title": "Состояние сервисов",
+      "type": "row",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
       "id": 1,
       "title": "Готовность API",
       "type": "stat",
@@ -22,7 +35,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 0,
+        "y": 1,
         "w": 8,
         "h": 4
       },
@@ -93,7 +106,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 0,
+        "y": 1,
         "w": 8,
         "h": 4
       },
@@ -164,7 +177,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 0,
+        "y": 1,
         "w": 8,
         "h": 4
       },
@@ -197,6 +210,175 @@
       }
     },
     {
+      "id": 17,
+      "title": "Предсказания модели",
+      "type": "row",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 21,
+      "title": "Число предсказаний за выбранный период",
+      "description": "Оценка по счётчикам Prometheus для успешных классификаций без тепловой карты.",
+      "type": "gauge",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "busi-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 6,
+        "w": 24,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "busi-prometheus"
+          },
+          "expr": "sum(round(sum by (predicted_class) (increase(busi_predictions_total{job=\"busi-api\"}[$__range]))))",
+          "format": "time_series",
+          "instant": true,
+          "legendFormat": "Всего",
+          "range": false
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "busi-prometheus"
+          },
+          "expr": "round(sum by (predicted_class) (increase(busi_predictions_total{job=\"busi-api\"}[$__range])))",
+          "format": "time_series",
+          "instant": true,
+          "legendFormat": "{{predicted_class}}",
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "min": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        }
+      },
+      "options": {
+        "orientation": "auto",
+        "showThresholdLabels": false,
+        "showThresholdMarkers": false,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
+    },
+    {
+      "id": 10,
+      "title": "Предсказания по классам",
+      "description": "Классификации без карты в секунду.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "busi-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "busi-prometheus"
+          },
+          "expr": "sum by (predicted_class) (rate(busi_predictions_total{job=\"busi-api\"}[$__rate_interval]))",
+          "format": "time_series",
+          "instant": false,
+          "legendFormat": "{{predicted_class}}",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "min": 0,
+          "custom": {
+            "spanNulls": false
+          }
+        }
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      }
+    },
+    {
+      "id": 11,
+      "title": "Распределение максимальной выходной оценки",
+      "type": "heatmap",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "busi-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 13,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "busi-prometheus"
+          },
+          "expr": "sum by (le) (increase(busi_prediction_score_bucket{job=\"busi-api\"}[$__rate_interval]))",
+          "format": "heatmap",
+          "instant": false,
+          "legendFormat": "{{le}}",
+          "range": true
+        }
+      ],
+      "options": {
+        "calculate": false,
+        "yAxis": {
+          "unit": "none"
+        }
+      }
+    },
+    {
+      "id": 18,
+      "title": "Запросы и задержки API",
+      "type": "row",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 21,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
       "id": 4,
       "title": "Запросы на классификацию",
       "type": "timeseries",
@@ -206,7 +388,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 4,
+        "y": 22,
         "w": 8,
         "h": 7
       },
@@ -250,7 +432,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 4,
+        "y": 22,
         "w": 8,
         "h": 7
       },
@@ -307,7 +489,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 4,
+        "y": 22,
         "w": 8,
         "h": 7
       },
@@ -351,8 +533,8 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 11,
-        "w": 12,
+        "y": 29,
+        "w": 8,
         "h": 7
       },
       "targets": [
@@ -395,9 +577,9 @@
         "uid": "busi-prometheus"
       },
       "gridPos": {
-        "x": 12,
-        "y": 11,
-        "w": 12,
+        "x": 8,
+        "y": 29,
+        "w": 8,
         "h": 7
       },
       "targets": [
@@ -452,9 +634,9 @@
         "uid": "busi-prometheus"
       },
       "gridPos": {
-        "x": 0,
-        "y": 18,
-        "w": 12,
+        "x": 16,
+        "y": 29,
+        "w": 8,
         "h": 7
       },
       "targets": [
@@ -488,84 +670,17 @@
       }
     },
     {
-      "id": 10,
-      "title": "Предсказания по классам",
-      "description": "Классификации без карты в секунду.",
-      "type": "timeseries",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "busi-prometheus"
-      },
-      "gridPos": {
-        "x": 12,
-        "y": 18,
-        "w": 12,
-        "h": 7
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "busi-prometheus"
-          },
-          "expr": "sum by (predicted_class) (rate(busi_predictions_total{job=\"busi-api\"}[$__rate_interval]))",
-          "format": "time_series",
-          "instant": false,
-          "legendFormat": "{{predicted_class}}",
-          "range": true
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "ops",
-          "min": 0,
-          "custom": {
-            "spanNulls": false
-          }
-        }
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        }
-      }
-    },
-    {
-      "id": 11,
-      "title": "Распределение максимальной выходной оценки",
-      "type": "heatmap",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "busi-prometheus"
-      },
+      "id": 19,
+      "title": "Входные изображения",
+      "type": "row",
+      "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 25,
+        "y": 36,
         "w": 24,
-        "h": 8
+        "h": 1
       },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "busi-prometheus"
-          },
-          "expr": "sum by (le) (increase(busi_prediction_score_bucket{job=\"busi-api\"}[$__rate_interval]))",
-          "format": "heatmap",
-          "instant": false,
-          "legendFormat": "{{le}}",
-          "range": true
-        }
-      ],
-      "options": {
-        "calculate": false,
-        "yAxis": {
-          "unit": "none"
-        }
-      }
+      "panels": []
     },
     {
       "id": 12,
@@ -577,7 +692,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 33,
+        "y": 37,
         "w": 12,
         "h": 8
       },
@@ -612,7 +727,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 33,
+        "y": 37,
         "w": 12,
         "h": 8
       },
@@ -638,6 +753,19 @@
       }
     },
     {
+      "id": 20,
+      "title": "Ресурсы API",
+      "type": "row",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 45,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
       "id": 14,
       "title": "CPU процесса API",
       "description": "100% соответствует одному полностью занятому ядру.",
@@ -648,7 +776,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 41,
+        "y": 46,
         "w": 12,
         "h": 7
       },
@@ -692,7 +820,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 41,
+        "y": 46,
         "w": 12,
         "h": 7
       },
