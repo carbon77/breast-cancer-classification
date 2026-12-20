@@ -15,6 +15,8 @@ dependencies = [
     "uvicorn>=0.55.0",
     "python-multipart>=0.0.34",
     "pydantic>=2.14.3",
+    "prometheus-client>=0.25",
+    "opentelemetry-exporter-otlp-proto-http",
 ]
 
 [tool.uv]
@@ -41,6 +43,7 @@ dev = [
 ]
 frontend = [
     "httpx>=0.29.0",
+    "opentelemetry-exporter-otlp-proto-http",
     "pillow",
     "streamlit>=1.55.0",
 ]

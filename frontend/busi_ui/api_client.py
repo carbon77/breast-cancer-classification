@@ -1,9 +1,18 @@
 """Запросы к FastAPI и проверка ответов модели."""
 
+import json
+import logging
 import os
+import sys
 from base64 import b64decode
+from time import perf_counter
+from uuid import uuid4
 
 import httpx
+from opentelemetry import trace
+from opentelemetry.context import Context
+
+from busi import telemetry
 
 from .images import (
     INVALID_IMAGE,
@@ -29,6 +38,11 @@ UPLOAD_ERRORS = {
     415: UNSUPPORTED_IMAGE,
     422: "API не принял файл. Загрузите снимок повторно.",
 }
+request_logger = logging.getLogger("busi_ui.requests")
+if not request_logger.handlers:
+    request_logger.addHandler(logging.StreamHandler(sys.stdout))
+request_logger.setLevel(logging.INFO)
+request_logger.propagate = False
 
 
 def request_inference(
@@ -36,36 +50,76 @@ def request_inference(
 ) -> dict:
     """Отправить PNG в FastAPI и преобразовать ошибки запроса и ответа в ValueError."""
     api_url = os.environ.get("BUSI_API_URL", "").strip() or DEFAULT_API_URL
-    prediction_url = f"{api_url.rstrip('/')}/api/v1/predict"
-    try:
-        response = httpx.post(
-            prediction_url,
-            params={"include_heatmap": "true"} if include_heatmap else None,
-            files={"file": (filename, content, "image/png")},
-            timeout=60 if include_heatmap else 10,
-        )
-    except httpx.TimeoutException:
-        raise ValueError("API не ответил вовремя. Повторите попытку.") from None
-    except (httpx.RequestError, httpx.InvalidURL):
-        raise ValueError(
-            "Не удалось подключиться к API. Проверьте, что он запущен."
-        ) from None
-
-    if response.status_code != 200:
-        raise ValueError(
-            UPLOAD_ERRORS.get(
-                response.status_code,
-                f"Ошибка API (HTTP {response.status_code}). Повторите попытку.",
+    route = "/api/v1/predict"
+    prediction_url = f"{api_url.rstrip('/')}{route}"
+    request_id = uuid4().hex
+    started = perf_counter()
+    status_code = None
+    with telemetry.get_tracer("busi-frontend").start_as_current_span(
+        f"POST {route}",
+        context=Context(),
+        kind=trace.SpanKind.CLIENT,
+        attributes={
+            "http.request.method": "POST",
+            "http.route": route,
+            "busi.heatmap.mode": "true" if include_heatmap else "false",
+        },
+        record_exception=False,
+        set_status_on_exception=False,
+    ) as span:
+        headers = {"X-Request-ID": request_id}
+        telemetry.TRACE_CONTEXT.inject(headers)
+        try:
+            response = httpx.post(
+                prediction_url,
+                params={"include_heatmap": "true"} if include_heatmap else None,
+                files={"file": (filename, content, "image/png")},
+                headers=headers,
+                timeout=60 if include_heatmap else 10,
             )
-        )
-
-    try:
-        result = response.json()
-    except ValueError:
-        raise ValueError(INVALID_RESPONSE) from None
-    if not isinstance(result, dict):
-        raise ValueError(INVALID_RESPONSE)
-    return result
+            status_code = response.status_code
+            telemetry.record_http_status(span, status_code, server=False)
+            if status_code != 200:
+                raise ValueError(
+                    UPLOAD_ERRORS.get(
+                        status_code,
+                        f"Ошибка API (HTTP {status_code}). Повторите попытку.",
+                    )
+                )
+            try:
+                result = response.json()
+            except ValueError:
+                telemetry.mark_error(span, "invalid_response")
+                raise ValueError(INVALID_RESPONSE) from None
+            if not isinstance(result, dict):
+                telemetry.mark_error(span, "invalid_response")
+                raise ValueError(INVALID_RESPONSE)
+            heatmap = result.get("heatmap")
+            if include_heatmap and isinstance(heatmap, dict):
+                available = heatmap.get("available")
+                if isinstance(available, bool):
+                    span.set_attribute("busi.heatmap.available", available)
+            return result
+        except httpx.TimeoutException:
+            telemetry.mark_error(span, "timeout")
+            raise ValueError("API не ответил вовремя. Повторите попытку.") from None
+        except (httpx.RequestError, httpx.InvalidURL):
+            telemetry.mark_error(span, "connection_error")
+            raise ValueError(
+                "Не удалось подключиться к API. Проверьте, что он запущен."
+            ) from None
+        finally:
+            request_logger.info(
+                json.dumps(
+                    {
+                        "request_id": request_id,
+                        **telemetry.trace_id_fields(span),
+                        "route": route,
+                        "status_code": status_code,
+                        "duration_ms": round((perf_counter() - started) * 1000, 3),
+                    }
+                )
+            )
 
 
 def request_prediction(

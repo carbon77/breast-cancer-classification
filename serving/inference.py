@@ -3,13 +3,16 @@
 import hashlib
 import json
 import logging
+from collections.abc import Callable
 from pathlib import Path
+from time import perf_counter
 
 import numpy as np
 import onnxruntime as ort
+from opentelemetry.trace import Span
 from PIL import Image
 
-from busi import CLASSES
+from busi import CLASSES, telemetry
 from serving.heatmap import prepare_heatmap, render_overlay
 
 logger = logging.getLogger(__name__)
@@ -138,24 +141,50 @@ class BusiPredictor:
                 "Не удалось подготовить тепловые карты для %s.", self.model_version
             )
 
-    def predict(self, image: Image.Image, *, include_heatmap: bool = False) -> dict:
+    def predict(
+        self,
+        image: Image.Image,
+        *,
+        include_heatmap: bool = False,
+        observe_inference: Callable[[float], None] | None = None,
+    ) -> dict:
         """Вернуть результат классификации и по запросу добавить тепловую карту."""
-        images = preprocess_image(
-            image, width=self.width, height=self.height, mean=self.mean, std=self.std
-        )
-        (logits,) = self.session.run([self.output_name], {self.input_name: images})
-        predicted_class, probabilities = postprocess_logits(logits, self.classes)
+        started = perf_counter()
+        with telemetry.model_span("model.preprocess", "preprocessing_failed"):
+            images = preprocess_image(
+                image,
+                width=self.width,
+                height=self.height,
+                mean=self.mean,
+                std=self.std,
+            )
+        with telemetry.model_span("model.inference", "inference_failed"):
+            (logits,) = self.session.run([self.output_name], {self.input_name: images})
+        with telemetry.model_span("model.postprocess", "postprocessing_failed"):
+            predicted_class, probabilities = postprocess_logits(logits, self.classes)
+        if observe_inference is not None:
+            observe_inference(perf_counter() - started)
         result = {
             "predicted_class": predicted_class,
             "probabilities": probabilities,
             "model_version": self.model_version,
         }
         if include_heatmap:
-            result["heatmap"] = self._heatmap(image, images, predicted_class)
+            with telemetry.model_span(
+                "model.heatmap", "heatmap_generation_failed"
+            ) as span:
+                heatmap = self._heatmap(image, images, predicted_class, span=span)
+                span.set_attribute("busi.heatmap.available", heatmap["available"])
+            result["heatmap"] = heatmap
         return result
 
     def _heatmap(
-        self, image: Image.Image, images: np.ndarray, predicted_class: str
+        self,
+        image: Image.Image,
+        images: np.ndarray,
+        predicted_class: str,
+        *,
+        span: Span,
     ) -> dict:
         """Вернуть PNG-карту в base64 или признак её недоступности."""
         if self.heatmap_model is None:
@@ -166,6 +195,7 @@ class BusiPredictor:
             )
             image_base64 = render_overlay(image, importance)
         except Exception:
+            telemetry.mark_error(span, "heatmap_generation_failed")
             logger.exception("Не удалось построить тепловую карту BUSI.")
             return {"available": False}
         return {

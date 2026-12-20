@@ -1,0 +1,7 @@
+name: busi-all
+
+include:
+  - compose.mlflow.yaml
+  - path:
+      - compose.serving.yaml
+      - compose.observability.yaml

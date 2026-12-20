@@ -1,9 +1,15 @@
 """Маршруты состояния сервиса и классификации снимков."""
 
+from contextlib import ExitStack
 from typing import Annotated
 
 from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
+from fastapi.responses import Response
+from opentelemetry import trace
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
+from busi import telemetry
+from serving.metrics import PREDICT_PATH
 from serving.schemas import (
     HealthResponse,
     ImageErrorResponse,
@@ -19,6 +25,15 @@ from serving.uploads import (
 )
 
 router = APIRouter()
+
+
+@router.get("/metrics", include_in_schema=False)
+def metrics(request: Request) -> Response:
+    """Вернуть метрики экземпляра API в формате Prometheus."""
+    return Response(
+        generate_latest(request.app.state.metrics.registry),
+        headers={"Content-Type": CONTENT_TYPE_LATEST},
+    )
 
 
 @router.get(
@@ -47,7 +62,7 @@ def model_info(request: Request) -> ModelInfoResponse:
 
 
 @router.post(
-    "/api/v1/predict",
+    PREDICT_PATH,
     tags=["Инференс"],
     summary="Классифицировать один снимок",
     max_body_size=MAX_REQUEST_BYTES,
@@ -97,5 +112,24 @@ def predict(
     ] = False,
 ) -> dict:
     """Принимает один PNG. Общий размер multipart-запроса ограничен 11 МиБ."""
-    with open_uploaded_png(file) as image:
-        return request.state.predictor.predict(image, include_heatmap=include_heatmap)
+    metrics = request.app.state.metrics
+    with ExitStack() as stack:
+        with telemetry.model_span("png.decode", "invalid_upload"):
+            image = stack.enter_context(open_uploaded_png(file))
+        if not include_heatmap:
+            metrics.input_size.labels("width").observe(image.width)
+            metrics.input_size.labels("height").observe(image.height)
+        result = request.state.predictor.predict(
+            image,
+            include_heatmap=include_heatmap,
+            observe_inference=metrics.inference_duration.observe,
+        )
+    if include_heatmap:
+        available = result["heatmap"]["available"]
+        trace.get_current_span().set_attribute("busi.heatmap.available", available)
+        if available:
+            metrics.heatmaps_available.inc()
+    else:
+        metrics.predictions.labels(result["predicted_class"]).inc()
+        metrics.prediction_score.observe(max(result["probabilities"].values()))
+    return result

@@ -1,6 +1,6 @@
 # План внедрения наблюдаемости
 
-Цель — по одному дашборду понять, доступно ли приложение, как долго оно отвечает и где искать причину сбоя. План опирается на практическую работу 15 «Мониторинг, Grafana». Сейчас у API есть `/health` и JSON-лог запросов, у Streamlit есть проверка готовности. Стек мониторинга предстоит добавить.
+Дашборд показывает доступность приложения и время ответа. Трассы в Grafana Explore показывают, на каком этапе конкретного запроса возникла задержка или ошибка. Стек мониторинга опирается на практическую работу 15 «Мониторинг, Grafana».
 
 ## Какие метрики собирать
 
@@ -16,13 +16,14 @@ Macro-F1 и Recall `malignant` остаются в отчётах MLflow по р
 
 ## Что поднять через Docker Compose
 
-Добавить `compose.observability.yaml` поверх `compose.serving.yaml`. API и Streamlit взять из существующего Compose. MLflow и PostgreSQL по-прежнему запускаются отдельно для работы с экспериментами. [Слияние файлов Compose](https://docs.docker.com/compose/how-tos/multiple-compose-files/merge/)
+Стек `observability` объединяет `compose.observability.yaml` и `compose.serving.yaml`, чтобы Prometheus мог обращаться к API и Streamlit в сети Compose. Стек `all` дополнительно запускает MLflow и PostgreSQL.
 
 | Сервис | Роль |
 | --- | --- |
 | Prometheus | Каждые 15 секунд собирает метрики с `api:8000/metrics` и результаты проверок Blackbox Exporter. Считает правила алертов. Интерфейс на `127.0.0.1:9090`. |
 | Blackbox Exporter | Проверяет HTTP-ответы `http://api:8000/health` и `http://frontend:8501/_stcore/health`. Доступен внутри сети Compose на `blackbox-exporter:9115`. |
-| Grafana | Читает данные с `http://prometheus:9090`. Показывает дашборд BUSI. Интерфейс на `127.0.0.1:3000`. |
+| Grafana | Показывает дашборд BUSI из Prometheus и трассы из Tempo в Explore. Интерфейс на `127.0.0.1:3000`. |
+| Tempo | Принимает трассы от Streamlit и FastAPI по OTLP/HTTP внутри сети Compose и хранит их в именованном томе 24 часа. |
 | Alertmanager | Получает алерты от Prometheus и группирует их. На первом этапе проверяем срабатывание в интерфейсе на `127.0.0.1:9093`. |
 
 Закрепить версии образов. Хранить конфиги Prometheus, правила, источник данных и дашборд Grafana в Git. Подключить тома для данных Prometheus, Grafana и Alertmanager. [HTTP-пробы Prometheus](https://prometheus.io/docs/guides/multi-target-exporter/) · [Конфигурация Grafana](https://grafana.com/docs/grafana/latest/administration/provisioning/) · [Alertmanager](https://prometheus.io/docs/alerting/latest/alertmanager/)
@@ -36,11 +37,52 @@ Macro-F1 и Recall `malignant` остаются в отчётах MLflow по р
 
 ## Как проверить
 
-После реализации подготовить артефакт модели по [инструкции запуска API](../serving/README.md#запуск-через-docker-compose). Использовать открытые снимки BUSI. Из корня проекта выполнить:
+Подготовьте артефакт модели по [инструкции запуска API](../serving/README.md#запуск-через-docker-compose). Для проверки используйте открытые снимки BUSI. Выполните команды из корня проекта.
 
 ```powershell
 docker compose -p busi-serving -f compose.serving.yaml -f compose.observability.yaml config --quiet
-docker compose -p busi-serving -f compose.serving.yaml -f compose.observability.yaml up -d --build --wait
+make up STACK=observability
+```
+
+Чтобы остановить стек, выполните `make down STACK=observability`.
+
+Откройте [дашборд BUSI](http://127.0.0.1:3000/d/busi-observability), [цели Prometheus](http://127.0.0.1:9090/targets) и [Alertmanager](http://127.0.0.1:9093). Grafana создаёт источник данных и дашборд при старте. При первом входе в новую Grafana используйте `admin` / `admin` и задайте пароль. Метрики CPU и памяти процесса доступны в Linux-контейнере.
+
+### Трассы в Grafana Explore
+
+Запустите `make up STACK=observability` или `make up STACK=all`. Оба стека включают экспорт трасс по адресу `http://tempo:4318/v1/traces` и автоматически настраивают источник `busi-tempo`. В стеке `serving` трассировка по умолчанию выключена. Экспорт идёт в фоне, поэтому при недоступности Tempo классификация продолжает работать. [Конфигурация Tempo](https://grafana.com/docs/tempo/latest/configuration/) · [Настройка источника Tempo](https://grafana.com/docs/grafana/latest/datasources/tempo/configure-tempo-data-source/)
+
+Загрузите PNG в [Streamlit](http://127.0.0.1:8501) и нажмите **Классифицировать**. Откройте [Grafana Explore](http://127.0.0.1:3000/explore) и выберите источник **busi-tempo**. Экспорт может занять несколько секунд.
+
+- Для поиска по сервису и маршруту выберите **TraceQL**, выполните запрос ниже и откройте нужную строку результатов.
+
+  ```traceql
+  { resource.service.name = "busi-api" && span.http.route = "/api/v1/predict" }
+  ```
+
+- Для поиска конкретного запроса выполните команду ниже. Найдите строку с нужным `request_id`, скопируйте `trace_id`, выберите в Explore режим **Trace ID**, вставьте идентификатор и выполните запрос.
+
+  ```powershell
+  docker compose -p busi-serving -f compose.serving.yaml -f compose.observability.yaml logs --tail=50 frontend api
+  ```
+
+Для стека `all` используйте `docker compose -f compose.all.yaml logs --tail=50 frontend api`. Вызов из Streamlit содержит клиентский спан `busi-frontend`, серверный спан `busi-api` и дочерние этапы обработки PNG и инференса. Последующий запрос тепловой карты создаёт отдельную трассу. В логах каждого вызова Streamlit и API совпадают `trace_id` и `request_id`. [Режимы запросов в Explore](https://grafana.com/docs/grafana/latest/datasources/tempo/query-editor/)
+
+Страница **Drilldown → Traces** строит графики запросами TraceQL Metrics. Для них Tempo запускает генератор с процессором `local-blocks`. Если стек уже работал до добавления этой настройки, перезапустите Tempo и отправьте новый запрос на классификацию.
+
+```powershell
+docker compose -p busi-serving -f compose.serving.yaml -f compose.observability.yaml restart tempo
+```
+
+Для стека `all` выполните `docker compose -f compose.all.yaml restart tempo`.
+
+### Проверка метрик и алертов
+
+Проверка правил из корня проекта в PowerShell.
+
+```powershell
+docker compose -p busi-serving -f compose.serving.yaml -f compose.observability.yaml exec -T prometheus promtool check config /etc/prometheus/prometheus.yml
+docker run --rm --mount "type=bind,source=$($PWD.Path)/observability/prometheus,target=/config,readonly" --workdir /config --entrypoint /bin/promtool prom/prometheus:v3.17.0 test rules alerts.test.yml
 ```
 
 | Действие | Ожидаемый результат |
