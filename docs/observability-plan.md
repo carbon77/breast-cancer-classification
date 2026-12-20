@@ -16,7 +16,7 @@ Macro-F1 и Recall `malignant` остаются в отчётах MLflow по р
 
 ## Что поднять через Docker Compose
 
-Добавить `compose.observability.yaml` поверх `compose.serving.yaml`. API и Streamlit взять из существующего Compose. MLflow и PostgreSQL по-прежнему запускаются отдельно для работы с экспериментами. [Слияние файлов Compose](https://docs.docker.com/compose/how-tos/multiple-compose-files/merge/)
+Стек `observability` объединяет `compose.observability.yaml` и `compose.serving.yaml`, чтобы Prometheus мог обращаться к API и Streamlit в сети Compose. Стек `all` дополнительно запускает MLflow и PostgreSQL.
 
 | Сервис | Роль |
 | --- | --- |
@@ -40,8 +40,10 @@ Macro-F1 и Recall `malignant` остаются в отчётах MLflow по р
 
 ```powershell
 docker compose -p busi-serving -f compose.serving.yaml -f compose.observability.yaml config --quiet
-docker compose -p busi-serving -f compose.serving.yaml -f compose.observability.yaml up -d --build --wait
+make up STACK=observability
 ```
+
+Чтобы остановить стек, выполните `make down STACK=observability`.
 
 Откройте [дашборд BUSI](http://127.0.0.1:3000/d/busi-observability), [цели Prometheus](http://127.0.0.1:9090/targets) и [Alertmanager](http://127.0.0.1:9093). Grafana создаёт источник данных и дашборд при старте. При первом входе в новую Grafana используйте `admin` / `admin` и задайте пароль. Метрики CPU и памяти процесса доступны в Linux-контейнере.
 

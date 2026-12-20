@@ -15,6 +15,17 @@ make test
 
 Тесты используют временные данные. Без GNU Make выполните после клонирования `uv sync --locked` и `uv run --locked pytest`.
 
+## Запуск через Docker Compose
+
+| Команда | Сервисы |
+|---|---|
+| `make up` или `make up STACK=serving` | FastAPI и Streamlit |
+| `make up STACK=mlflow` | MLflow и PostgreSQL |
+| `make up STACK=observability` | FastAPI, Streamlit и мониторинг |
+| `make up STACK=all` | Все сервисы из `compose.all.yaml` |
+
+Для остановки используйте `make down` с тем же значением `STACK`. Для `all` подготовьте модель и задайте `MLFLOW_POSTGRES_PASSWORD` в `.env`. Перед запуском `all` остановите ранее запущенные стеки, чтобы освободить общие порты. Проект `busi-all` использует собственные тома Docker. См. инструкции по [подготовке модели](serving/README.md#запуск-через-docker-compose) и [настройке MLflow](docs/colab-kaggle.md#локальный-просмотр-batch-экспериментов).
+
 ## Окружение разработчика
 
 Для разработки uv выбирает Python 3.11 по файлу `.python-version`. Установите зависимости из lock-файла и подключите хуки в каждом новом клоне:

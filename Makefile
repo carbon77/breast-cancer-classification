@@ -1,6 +1,12 @@
 .DEFAULT_GOAL := help
 RUN := uv run --locked
+STACK ?= serving
 SERVING_COMPOSE := docker compose -p busi-serving -f compose.serving.yaml
+COMPOSE_serving := $(SERVING_COMPOSE)
+COMPOSE_mlflow := docker compose -f compose.mlflow.yaml
+COMPOSE_observability := $(SERVING_COMPOSE) -f compose.observability.yaml
+COMPOSE_all := docker compose -f compose.all.yaml
+STACK_COMPOSE = $(or $(COMPOSE_$(STACK)),$(error Unknown STACK '$(STACK)'. Choose serving, mlflow, observability, or all))
 MODEL_RELEASE ?=
 DVC_REMOTE ?=
 MODEL_ARCHIVE = exports/$(or $(strip $(MODEL_RELEASE)),busi-batch).zip
@@ -30,9 +36,11 @@ help:
 	@$(info   lint           Check Python lint and formatting)
 	@$(info   test           Run pytest. Extra options via PYTEST_ARGS)
 	@$(info )
-	@$(info Serving:)
-	@$(info   up             Build and start FastAPI and Streamlit with a prepared model)
-	@$(info   down           Stop FastAPI and Streamlit)
+	@$(info Docker Compose:)
+	@$(info   up             Build and start the selected stack)
+	@$(info   down           Stop the selected stack)
+	@$(info   STACK=serving (default), mlflow, observability (includes serving), or all)
+	@$(info   Example: make up STACK=all)
 	@$(info )
 	@$(info Data integrity:)
 	@$(info   verify-dvc     Verify dataset and binary artifact recovery via local DVC storage)
@@ -92,10 +100,10 @@ test:
 	$(RUN) pytest $(PYTEST_ARGS)
 
 up:
-	$(SERVING_COMPOSE) up -d --build --wait
+	$(STACK_COMPOSE) up -d --build --wait
 
 down:
-	$(SERVING_COMPOSE) down
+	$(STACK_COMPOSE) down
 
 verify-dvc:
 	$(RUN) python -m tests.verify_dvc

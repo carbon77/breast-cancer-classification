@@ -92,11 +92,11 @@ ZIP с моделью публикуется отдельно через [ком
 Запустите PostgreSQL и MLflow и импортируйте ZIP с компьютера:
 
 ```powershell
-docker compose up -d --build --wait
+make up STACK=mlflow
 uv run --with mlflow==3.10.1 python scripts/import_mlflow.py exports/busi-batch-report.zip --tracking-uri http://127.0.0.1:5000
 ```
 
-В [локальном MLflow](http://127.0.0.1:5000) откройте эксперимент **BUSI ultrasound classification · batch**. В нём видны параметры, история метрик по эпохам и файлы каждого запуска. Внутри ZIP отчёта доступны `summary.csv` с результатами и `series.json` со статусом экспорта каждой архитектуры. Повторный импорт того же архива обновляет существующие запуски. После `docker compose down` база PostgreSQL и файлы артефактов сохраняются в томах Docker.
+В [локальном MLflow](http://127.0.0.1:5000) откройте эксперимент **BUSI ultrasound classification · batch**. В нём видны параметры, история метрик по эпохам и файлы каждого запуска. Внутри ZIP отчёта доступны `summary.csv` с результатами и `series.json` со статусом экспорта каждой архитектуры. Повторный импорт того же архива обновляет существующие запуски. После `make down STACK=mlflow` база PostgreSQL и файлы артефактов сохраняются в томах Docker.
 
 ## История обучения в MLflow
 
