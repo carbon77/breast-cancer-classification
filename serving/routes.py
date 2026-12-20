@@ -1,11 +1,14 @@
 """Маршруты состояния сервиса и классификации снимков."""
 
+from contextlib import ExitStack
 from typing import Annotated
 
 from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response
+from opentelemetry import trace
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
+from busi import telemetry
 from serving.metrics import PREDICT_PATH
 from serving.schemas import (
     HealthResponse,
@@ -110,7 +113,9 @@ def predict(
 ) -> dict:
     """Принимает один PNG. Общий размер multipart-запроса ограничен 11 МиБ."""
     metrics = request.app.state.metrics
-    with open_uploaded_png(file) as image:
+    with ExitStack() as stack:
+        with telemetry.model_span("png.decode", "invalid_upload"):
+            image = stack.enter_context(open_uploaded_png(file))
         if not include_heatmap:
             metrics.input_size.labels("width").observe(image.width)
             metrics.input_size.labels("height").observe(image.height)
@@ -120,7 +125,9 @@ def predict(
             observe_inference=metrics.inference_duration.observe,
         )
     if include_heatmap:
-        if result["heatmap"]["available"]:
+        available = result["heatmap"]["available"]
+        trace.get_current_span().set_attribute("busi.heatmap.available", available)
+        if available:
             metrics.heatmaps_available.inc()
     else:
         metrics.predictions.labels(result["predicted_class"]).inc()

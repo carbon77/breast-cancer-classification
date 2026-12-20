@@ -20,7 +20,7 @@ make up
 Когда FastAPI запущен, выполните эту команду из корня проекта.
 
 ```sh
-uv run --locked --only-group frontend streamlit run frontend/app.py --server.address=127.0.0.1
+uv run --locked --only-group frontend python -m streamlit run frontend/app.py --server.address=127.0.0.1
 ```
 
 По умолчанию Streamlit обращается к `http://127.0.0.1:8000`. Если FastAPI работает по другому адресу, задайте базовый URL через `BUSI_API_URL`.

@@ -1,0 +1,9 @@
+apiVersion: 1
+
+datasources:
+  - name: busi-tempo
+    uid: busi-tempo
+    type: tempo
+    access: proxy
+    url: http://tempo:3200
+    editable: false

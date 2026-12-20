@@ -1,4 +1,19 @@
 services:
+  api:
+    environment:
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://tempo:4318/v1/traces
+
+  frontend:
+    environment:
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://tempo:4318/v1/traces
+
+  tempo:
+    image: grafana/tempo:2.10.5
+    command: ["-config.file=/etc/tempo.yaml"]
+    volumes:
+      - ./observability/tempo.yaml:/etc/tempo.yaml:ro
+      - tempo-data:/var/tempo
+
   prometheus:
     image: prom/prometheus:v3.17.0
     ports:
@@ -31,6 +46,7 @@ services:
       - grafana-data:/var/lib/grafana
 
 volumes:
+  tempo-data:
   prometheus-data:
   alertmanager-data:
   grafana-data:

@@ -4,13 +4,17 @@ import json
 import logging
 import sys
 from collections.abc import Awaitable, Callable
+from contextlib import nullcontext
 from time import perf_counter
 from uuid import UUID, uuid4
 
 from fastapi import Request, Response
 from fastapi.responses import JSONResponse, PlainTextResponse
+from opentelemetry import trace
+from opentelemetry.context import Context
 from pydantic import TypeAdapter, ValidationError
 
+from busi import telemetry
 from serving.metrics import PREDICT_PATH
 from serving.uploads import UPLOAD_TOO_LARGE
 
@@ -58,29 +62,50 @@ async def log_request(
     request.state.request_id = request_id
     started = perf_counter()
     status_code = 500
-    try:
-        response = await call_next(request)
-        status_code = response.status_code
-        if status_code == 413:
-            # Ограничитель тела FastAPI может ответить обычным текстом.
-            response = JSONResponse({"detail": UPLOAD_TOO_LARGE}, status_code=413)
-        response.headers["X-Request-ID"] = request_id
-        return response
-    finally:
-        duration = perf_counter() - started
-        route = getattr(request.scope.get("route"), "path", "unmatched")
-        if request.method == "POST" and PREDICT_PATH in (route, request.url.path):
-            route = PREDICT_PATH
-            request.app.state.metrics.observe_request(
-                status_code, heatmap_mode(request), duration
-            )
-        request_logger.info(
-            json.dumps(
-                {
-                    "request_id": request_id,
-                    "route": route,
-                    "status_code": status_code,
-                    "duration_ms": round(duration * 1000, 3),
-                }
-            )
+    is_prediction = request.method == "POST" and request.url.path in (
+        PREDICT_PATH,
+        request.scope.get("root_path", "") + PREDICT_PATH,
+    )
+    mode = heatmap_mode(request) if is_prediction else None
+    span_context = nullcontext(trace.INVALID_SPAN)
+    if is_prediction:
+        parent = telemetry.TRACE_CONTEXT.extract(request.headers, context=Context())
+        span_context = telemetry.get_tracer("busi-api").start_as_current_span(
+            f"POST {PREDICT_PATH}",
+            context=parent,
+            kind=trace.SpanKind.SERVER,
+            attributes={
+                "http.request.method": "POST",
+                "http.route": PREDICT_PATH,
+                "busi.heatmap.mode": mode,
+            },
+            record_exception=False,
+            set_status_on_exception=False,
         )
+    with span_context as span:
+        try:
+            response = await call_next(request)
+            status_code = response.status_code
+            if status_code == 413:
+                # Ограничитель тела FastAPI может ответить обычным текстом.
+                response = JSONResponse({"detail": UPLOAD_TOO_LARGE}, status_code=413)
+            response.headers["X-Request-ID"] = request_id
+            return response
+        finally:
+            duration = perf_counter() - started
+            route = getattr(request.scope.get("route"), "path", "unmatched")
+            if mode is not None:
+                route = PREDICT_PATH
+                request.app.state.metrics.observe_request(status_code, mode, duration)
+                telemetry.record_http_status(span, status_code, server=True)
+            request_logger.info(
+                json.dumps(
+                    {
+                        "request_id": request_id,
+                        **telemetry.trace_id_fields(span),
+                        "route": route,
+                        "status_code": status_code,
+                        "duration_ms": round(duration * 1000, 3),
+                    }
+                )
+            )
