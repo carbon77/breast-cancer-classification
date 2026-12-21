@@ -1,4 +1,4 @@
-package org.busi.api.inference;
+package org.busi.api.config;
 
 import java.nio.file.Path;
 import org.springframework.boot.context.properties.ConfigurationProperties;

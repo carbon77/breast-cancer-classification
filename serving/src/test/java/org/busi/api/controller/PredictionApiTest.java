@@ -1,4 +1,4 @@
-package org.busi.api.web;
+package org.busi.api.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -17,7 +17,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Arrays;
 import javax.imageio.ImageIO;
-import org.busi.api.inference.BusiPredictor;
+import org.busi.api.service.BusiPredictor;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -65,6 +65,8 @@ public class PredictionApiTest {
         assertThat(get("/docs").statusCode()).isEqualTo(302);
         JsonNode openApi = json(get("/openapi.json"));
         assertThat(openApi.path("info").path("version").asString()).isEqualTo("1.0.0");
+        assertThat(openApi.at("/components/schemas").propertyNames())
+                .contains("Health", "ModelInfo", "Prediction", "Heatmap");
         JsonNode predict = openApi.path("paths").path(PREDICT).path("post");
         assertThat(predict.path("requestBody").path("content").has("multipart/form-data"))
                 .isTrue();

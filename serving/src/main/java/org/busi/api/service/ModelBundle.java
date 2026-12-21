@@ -1,4 +1,4 @@
-package org.busi.api.inference;
+package org.busi.api.service;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.io.IOException;
@@ -9,6 +9,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
+import org.busi.api.config.ModelProperties;
 import tools.jackson.databind.json.JsonMapper;
 
 /**

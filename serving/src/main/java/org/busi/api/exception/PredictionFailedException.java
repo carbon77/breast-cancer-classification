@@ -1,4 +1,4 @@
-package org.busi.api.web;
+package org.busi.api.exception;
 
 /** Сохраняет причину непредвиденного сбоя при обработке запроса на предсказание. */
 public final class PredictionFailedException extends RuntimeException {

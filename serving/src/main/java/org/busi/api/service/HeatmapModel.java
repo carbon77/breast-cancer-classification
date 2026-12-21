@@ -1,4 +1,4 @@
-package org.busi.api.inference;
+package org.busi.api.service;
 
 import ai.onnxruntime.OnnxTensor;
 import ai.onnxruntime.OrtEnvironment;
@@ -15,10 +15,13 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import javax.imageio.ImageIO;
-import org.busi.api.dto.ApiResponses;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
+import org.busi.api.dto.HeatmapResponse;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Строит PNG-наложение методом Grad-CAM или Attention Rollout с помощью вспомогательной сессии ONNX. */
+@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class HeatmapModel implements AutoCloseable {
     private static final int MAX_OVERLAY_SIDE = 1024;
     private static final int VIT_HEADS = 3;
@@ -49,12 +52,6 @@ public final class HeatmapModel implements AutoCloseable {
     private final Metadata metadata;
     private final OrtSession session;
     private final String input;
-
-    private HeatmapModel(Metadata metadata, OrtSession session, String input) {
-        this.metadata = metadata;
-        this.session = session;
-        this.input = input;
-    }
 
     public static HeatmapModel load(JsonMapper mapper, OrtEnvironment environment, ModelBundle bundle)
             throws IOException, OrtException {
@@ -90,10 +87,10 @@ public final class HeatmapModel implements AutoCloseable {
         }
     }
 
-    public ApiResponses.Heatmap overlay(BufferedImage image, OnnxTensor tensor, int classIndex)
+    public HeatmapResponse overlay(BufferedImage image, OnnxTensor tensor, int classIndex)
             throws OrtException, IOException {
         float[][] importance = saliency(tensor, classIndex);
-        return new ApiResponses.Heatmap(true, metadata.method(), "png", renderOverlay(image, importance));
+        return new HeatmapResponse(true, metadata.method(), "png", renderOverlay(image, importance));
     }
 
     public float[][] saliency(OnnxTensor tensor, int classIndex) throws OrtException {

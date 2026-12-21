@@ -1,4 +1,4 @@
-package org.busi.api.web;
+package org.busi.api.observability;
 
 import io.opentelemetry.api.trace.Span;
 import jakarta.servlet.FilterChain;
@@ -12,11 +12,11 @@ import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.regex.Pattern;
-import org.busi.api.dto.ApiResponses;
-import org.busi.api.observability.ApiTracing;
-import org.busi.api.observability.ServingMetrics;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.busi.api.controller.PngImages;
+import org.busi.api.controller.PredictionController;
+import org.busi.api.dto.ErrorResponse;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
@@ -26,21 +26,16 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** Назначает идентификаторы HTTP-запросов, собирает метрики и трассы предсказаний и ведёт структурированный журнал. */
 @Component
+@RequiredArgsConstructor
+@Slf4j(topic = "busi.requests")
 @Order(Ordered.HIGHEST_PRECEDENCE + 10)
 public final class RequestObservability extends OncePerRequestFilter {
-    private static final Logger LOG = LoggerFactory.getLogger("busi.requests");
     private static final Pattern REQUEST_ID =
             Pattern.compile("(?i)([a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})");
     public static final String MODE_ATTRIBUTE = RequestObservability.class.getName() + ".heatmap";
     private final JsonMapper json;
     private final ServingMetrics metrics;
     private final ApiTracing tracing;
-
-    public RequestObservability(JsonMapper json, ServingMetrics metrics, ApiTracing tracing) {
-        this.json = json;
-        this.metrics = metrics;
-        this.tracing = tracing;
-    }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
@@ -60,7 +55,7 @@ public final class RequestObservability extends OncePerRequestFilter {
             if (prediction && request.getContentLengthLong() > PngImages.MAX_REQUEST_BYTES) {
                 response.setStatus(413);
                 response.setContentType("application/json");
-                json.writeValue(response.getOutputStream(), new ApiResponses.Error(PngImages.UPLOAD_TOO_LARGE));
+                json.writeValue(response.getOutputStream(), new ErrorResponse(PngImages.UPLOAD_TOO_LARGE));
             } else {
                 chain.doFilter(request, response);
             }
@@ -71,17 +66,17 @@ public final class RequestObservability extends OncePerRequestFilter {
                 metrics.observeRequest(status, mode, elapsed);
                 ApiTracing.httpStatus(span, status);
             }
-            var log = new LinkedHashMap<String, Object>();
-            log.put("request_id", requestId);
+            var fields = new LinkedHashMap<String, Object>();
+            fields.put("request_id", requestId);
             if (span.getSpanContext().isValid()) {
-                log.put("trace_id", span.getSpanContext().getTraceId());
+                fields.put("trace_id", span.getSpanContext().getTraceId());
             }
             Object route = request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
-            log.put("route", prediction ? PredictionController.PREDICT_PATH : route == null ? "unmatched" : route);
-            log.put("status_code", status);
-            log.put("duration_ms", Math.round(elapsed * 1_000_000) / 1000.0);
+            fields.put("route", prediction ? PredictionController.PREDICT_PATH : route == null ? "unmatched" : route);
+            fields.put("status_code", status);
+            fields.put("duration_ms", Math.round(elapsed * 1_000_000) / 1000.0);
             span.end();
-            LOG.info("{}", json.writeValueAsString(log));
+            log.info("{}", json.writeValueAsString(fields));
         }
     }
 

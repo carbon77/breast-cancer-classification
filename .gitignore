@@ -18,4 +18,8 @@ artifacts/
 models/*.pt
 .gradle/
 /serving/build/
+.idea/
+*.iml
+*.ipr
+*.iws
 *.egg-info/

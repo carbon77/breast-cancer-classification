@@ -1,11 +1,11 @@
-package org.busi.api.web;
+package org.busi.api.exception;
 
-import static org.busi.api.web.PredictionController.PREDICT_PATH;
+import static org.busi.api.controller.PredictionController.PREDICT_PATH;
 
 import jakarta.servlet.http.HttpServletRequest;
-import org.busi.api.dto.ApiResponses;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
+import org.busi.api.controller.PngImages;
+import org.busi.api.dto.ErrorResponse;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
@@ -17,31 +17,30 @@ import org.springframework.web.multipart.support.MissingServletRequestPartExcept
 
 /** Преобразует ошибки проверки запроса, загрузки файла и инференса в HTTP-ответы API. */
 @RestControllerAdvice
+@Slf4j
 public final class ApiExceptionHandler {
-    private static final Logger LOG = LoggerFactory.getLogger(ApiExceptionHandler.class);
-
     @ExceptionHandler(ApiException.class)
-    public ResponseEntity<ApiResponses.Error> apiError(ApiException error) {
-        return ResponseEntity.status(error.status()).body(new ApiResponses.Error(error.detail()));
+    public ResponseEntity<ErrorResponse> apiError(ApiException error) {
+        return ResponseEntity.status(error.status()).body(new ErrorResponse(error.detail()));
     }
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)
-    public ResponseEntity<ApiResponses.Error> tooLarge() {
+    public ResponseEntity<ErrorResponse> tooLarge() {
         return apiError(new ApiException(413, PngImages.UPLOAD_TOO_LARGE));
     }
 
     @ExceptionHandler(MultipartException.class)
-    public ResponseEntity<ApiResponses.Error> malformedMultipart() {
+    public ResponseEntity<ErrorResponse> malformedMultipart() {
         return apiError(new ApiException(400, "Некорректное тело запроса."));
     }
 
     @ExceptionHandler(MissingServletRequestPartException.class)
-    public ResponseEntity<ApiResponses.Error> missingPart(MissingServletRequestPartException error) {
+    public ResponseEntity<ErrorResponse> missingPart(MissingServletRequestPartException error) {
         return apiError(ApiException.validation("body", error.getRequestPartName(), "missing", "Field required"));
     }
 
     @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
-    public ResponseEntity<ApiResponses.Error> missingBody(HttpServletRequest request) {
+    public ResponseEntity<ErrorResponse> missingBody(HttpServletRequest request) {
         if (PREDICT_PATH.equals(request.getServletPath()) || PREDICT_PATH.equals(request.getRequestURI())) {
             return apiError(ApiException.validation("body", "file", "missing", "Field required"));
         }
@@ -50,7 +49,7 @@ public final class ApiExceptionHandler {
 
     @ExceptionHandler(PredictionFailedException.class)
     public ResponseEntity<String> failedPrediction(PredictionFailedException error) {
-        LOG.error("BUSI prediction failed", error.getCause());
+        log.error("BUSI prediction failed", error.getCause());
         return ResponseEntity.internalServerError()
                 .contentType(MediaType.TEXT_PLAIN)
                 .body("Internal Server Error");

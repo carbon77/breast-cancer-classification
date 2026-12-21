@@ -17,7 +17,8 @@ java {
 }
 
 dependencies {
-    implementation(platform(org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES))
+    val springBootBom = org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES
+    implementation(platform(springBootBom))
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
     implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.3.0")
     implementation("com.microsoft.onnxruntime:onnxruntime:1.32.0")
@@ -26,6 +27,10 @@ dependencies {
     implementation("io.prometheus:prometheus-metrics-instrumentation-jvm")
     implementation("io.opentelemetry:opentelemetry-sdk")
     implementation("io.opentelemetry:opentelemetry-exporter-otlp")
+
+    compileOnly("org.projectlombok:lombok")
+    annotationProcessor(platform(springBootBom))
+    annotationProcessor("org.projectlombok:lombok")
 
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")

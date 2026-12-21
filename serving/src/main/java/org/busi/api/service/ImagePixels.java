@@ -1,4 +1,4 @@
-package org.busi.api.inference;
+package org.busi.api.service;
 
 import java.awt.color.ColorSpace;
 import java.awt.image.BufferedImage;

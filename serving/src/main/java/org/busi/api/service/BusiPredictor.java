@@ -1,4 +1,4 @@
-package org.busi.api.inference;
+package org.busi.api.service;
 
 import ai.onnxruntime.OnnxTensor;
 import ai.onnxruntime.OrtEnvironment;
@@ -13,18 +13,20 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
-import org.busi.api.dto.ApiResponses;
+import lombok.extern.slf4j.Slf4j;
+import org.busi.api.config.ModelProperties;
+import org.busi.api.dto.HeatmapResponse;
+import org.busi.api.dto.ModelInfoResponse;
+import org.busi.api.dto.PredictionResponse;
 import org.busi.api.observability.ApiTracing;
 import org.busi.api.observability.ServingMetrics;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.stereotype.Component;
+import org.springframework.stereotype.Service;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Управляет прогретыми сессиями ONNX и выполняет инференс загруженных изображений на CPU. */
-@Component
+@Service
+@Slf4j
 public final class BusiPredictor implements AutoCloseable {
-    private static final Logger LOG = LoggerFactory.getLogger(BusiPredictor.class);
     private static final Set<String> HEATMAP_MODELS = Set.of("baseline", "resnet18", "vit_tiny");
     private final OrtEnvironment environment = OrtEnvironment.getEnvironment();
     private final ModelBundle.Manifest manifest;
@@ -64,7 +66,7 @@ public final class BusiPredictor implements AutoCloseable {
             return null;
         }
         if (bundle.heatmapPath() == null) {
-            LOG.warn("Heatmap graphs are missing for {}. Run make prepare-model for this release.", manifest.version());
+            log.warn("Heatmap graphs are missing for {}. Run make prepare-model for this release.", manifest.version());
             return null;
         }
         HeatmapModel candidate = null;
@@ -80,16 +82,16 @@ public final class BusiPredictor implements AutoCloseable {
                     error.addSuppressed(cleanup);
                 }
             }
-            LOG.warn("Could not load heatmap graph for {}", manifest.version(), error);
+            log.warn("Could not load heatmap graph for {}", manifest.version(), error);
             return null;
         }
     }
 
-    public ApiResponses.ModelInfo info() {
-        return new ApiResponses.ModelInfo(manifest.model(), manifest.version(), ModelBundle.CLASSES, heatmap != null);
+    public ModelInfoResponse info() {
+        return new ModelInfoResponse(manifest.model(), manifest.version(), ModelBundle.CLASSES, heatmap != null);
     }
 
-    public ApiResponses.Prediction predict(BufferedImage image, boolean includeHeatmap) throws OrtException {
+    public PredictionResponse predict(BufferedImage image, boolean includeHeatmap) throws OrtException {
         long start = System.nanoTime();
         float[] input = tracing.step(
                 "model.preprocess", "preprocessing_failed", () -> preprocess(image, manifest.preprocessing()));
@@ -97,7 +99,7 @@ public final class BusiPredictor implements AutoCloseable {
             float[][] logits = tracing.step("model.inference", "inference_failed", () -> logits(tensor));
             Scores prediction = tracing.step("model.postprocess", "postprocessing_failed", () -> scores(logits));
             metrics.observeInference((System.nanoTime() - start) / 1e9);
-            ApiResponses.Heatmap overlay = null;
+            HeatmapResponse overlay = null;
             if (includeHeatmap) {
                 overlay = heatmap(image, tensor, prediction.index());
                 Span.current().setAttribute("busi.heatmap.available", overlay.available());
@@ -108,23 +110,21 @@ public final class BusiPredictor implements AutoCloseable {
                 metrics.observePrediction(
                         prediction.label(), prediction.probabilities().get(prediction.label()));
             }
-            return new ApiResponses.Prediction(
-                    prediction.label(), prediction.probabilities(), manifest.version(), overlay);
+            return new PredictionResponse(prediction.label(), prediction.probabilities(), manifest.version(), overlay);
         }
     }
 
-    private ApiResponses.Heatmap heatmap(BufferedImage image, OnnxTensor tensor, int classIndex) {
+    private HeatmapResponse heatmap(BufferedImage image, OnnxTensor tensor, int classIndex) {
         try {
             return tracing.step("model.heatmap", "heatmap_generation_failed", () -> {
-                ApiResponses.Heatmap overlay = heatmap == null
-                        ? ApiResponses.Heatmap.unavailable()
-                        : heatmap.overlay(image, tensor, classIndex);
+                HeatmapResponse overlay =
+                        heatmap == null ? HeatmapResponse.unavailable() : heatmap.overlay(image, tensor, classIndex);
                 Span.current().setAttribute("busi.heatmap.available", overlay.available());
                 return overlay;
             });
         } catch (Exception error) {
-            LOG.warn("Could not render heatmap for {}", manifest.version(), error);
-            return ApiResponses.Heatmap.unavailable();
+            log.warn("Could not render heatmap for {}", manifest.version(), error);
+            return HeatmapResponse.unavailable();
         }
     }
 

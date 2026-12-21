@@ -1,4 +1,4 @@
-package org.busi.api.web;
+package org.busi.api.controller;
 
 import ai.onnxruntime.OrtException;
 import io.swagger.v3.oas.annotations.Hidden;
@@ -13,10 +13,16 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
-import org.busi.api.dto.ApiResponses;
-import org.busi.api.inference.BusiPredictor;
+import lombok.RequiredArgsConstructor;
+import org.busi.api.dto.HealthResponse;
+import org.busi.api.dto.ModelInfoResponse;
+import org.busi.api.dto.PredictionResponse;
+import org.busi.api.exception.ApiException;
+import org.busi.api.exception.PredictionFailedException;
 import org.busi.api.observability.ApiTracing;
+import org.busi.api.observability.RequestObservability;
 import org.busi.api.observability.ServingMetrics;
+import org.busi.api.service.BusiPredictor;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -27,6 +33,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 /** Предоставляет HTTP-эндпоинты для проверки готовности, сведений о модели, инференса и метрик. */
 @RestController
+@RequiredArgsConstructor
 @OpenAPIDefinition(
         info =
                 @Info(
@@ -39,19 +46,13 @@ public final class PredictionController {
     private final ServingMetrics metrics;
     private final ApiTracing tracing;
 
-    public PredictionController(BusiPredictor predictor, ServingMetrics metrics, ApiTracing tracing) {
-        this.predictor = predictor;
-        this.metrics = metrics;
-        this.tracing = tracing;
-    }
-
     @GetMapping("/health")
-    public ApiResponses.Health health() {
-        return new ApiResponses.Health("ok");
+    public HealthResponse health() {
+        return new HealthResponse("ok");
     }
 
     @GetMapping("/model-info")
-    public ApiResponses.ModelInfo modelInfo() {
+    public ModelInfoResponse modelInfo() {
         return predictor.info();
     }
 
@@ -74,7 +75,7 @@ public final class PredictionController {
     @ApiResponse(
             responseCode = "200",
             description = "Результат классификации",
-            content = @Content(schema = @Schema(implementation = ApiResponses.Prediction.class)))
+            content = @Content(schema = @Schema(implementation = PredictionResponse.class)))
     @ApiResponse(responseCode = "400", description = "Пустой или повреждённый файл")
     @ApiResponse(
             responseCode = "413",
@@ -86,7 +87,7 @@ public final class PredictionController {
     @ApiResponse(responseCode = "415", description = "Поддерживаются только изображения PNG")
     @ApiResponse(responseCode = "422", description = "Некорректный параметр запроса")
     @PostMapping(value = PREDICT_PATH, consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ApiResponses.Prediction predict(HttpServletRequest request, @RequestPart("file") MultipartFile file) {
+    public PredictionResponse predict(HttpServletRequest request, @RequestPart("file") MultipartFile file) {
         String mode = (String) request.getAttribute(RequestObservability.MODE_ATTRIBUTE);
         if ("invalid".equals(mode)) {
             throw ApiException.validation(

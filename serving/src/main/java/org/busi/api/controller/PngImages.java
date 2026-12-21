@@ -1,4 +1,4 @@
-package org.busi.api.web;
+package org.busi.api.controller;
 
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
@@ -10,6 +10,7 @@ import java.util.zip.CRC32;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
 import javax.imageio.stream.MemoryCacheImageInputStream;
+import org.busi.api.exception.ApiException;
 import org.springframework.web.multipart.MultipartFile;
 
 /** Проверяет размер файла, размеры изображения и контрольные суммы PNG перед декодированием. */

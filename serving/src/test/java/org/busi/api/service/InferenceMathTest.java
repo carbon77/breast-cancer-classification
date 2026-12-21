@@ -1,4 +1,4 @@
-package org.busi.api.inference;
+package org.busi.api.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
