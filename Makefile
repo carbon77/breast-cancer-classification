@@ -1,5 +1,10 @@
 .DEFAULT_GOAL := help
-RUN := uv run --locked
+RUN := uv run --project frontend --locked
+ifeq ($(OS),Windows_NT)
+GRADLE := .\serving\gradlew.bat -p serving
+else
+GRADLE := sh serving/gradlew -p serving
+endif
 STACK ?= serving
 SERVING_COMPOSE := docker compose -p busi-serving -f compose.serving.yaml
 COMPOSE_serving := $(SERVING_COMPOSE)
@@ -12,7 +17,7 @@ DVC_REMOTE ?=
 MODEL_ARCHIVE = exports/$(or $(strip $(MODEL_RELEASE)),busi-batch).zip
 DVC_REMOTE_OPTION = $(if $(strip $(DVC_REMOTE)),-r "$(DVC_REMOTE)")
 require-model-release = $(if $(strip $(MODEL_RELEASE)),,$(error Usage: make $@ MODEL_RELEASE=<version>))
-.PHONY: help install pull push download prepare add-model push-model pull-model prepare-model switch-model lint test up down verify-dvc clean clean-preview
+.PHONY: help install pull push download prepare add-model push-model pull-model prepare-model switch-model lint test build up down verify-dvc clean clean-preview
 
 help:
 	@$(info Usage: make [target])
@@ -33,8 +38,9 @@ help:
 	@$(info   Set DVC_REMOTE=local to use the local DVC remote)
 	@$(info )
 	@$(info Validation:)
-	@$(info   lint           Check Python lint and formatting)
-	@$(info   test           Run pytest. Extra options via PYTEST_ARGS)
+	@$(info   lint           Check Python and Java lint and formatting)
+	@$(info   test           Run Python and Java tests. Extra pytest options via PYTEST_ARGS)
+	@$(info   build          Build the Spring Boot JAR)
 	@$(info )
 	@$(info Docker Compose:)
 	@$(info   up             Build and start the selected stack)
@@ -55,7 +61,7 @@ help:
 	@$(info First download from Kaggle: make install, make download)
 
 install:
-	uv sync --locked
+	uv sync --project frontend --locked
 
 pull:
 	$(RUN) dvc pull data/busi.dvc
@@ -83,21 +89,26 @@ pull-model:
 
 prepare-model:
 	$(RUN) dvc pull $(DVC_REMOTE_OPTION) "$(MODEL_ARCHIVE).dvc"
-	$(RUN) python -m serving.prepare_model "$(MODEL_ARCHIVE)" $(if $(strip $(MODEL_RELEASE)),--expected-version "$(MODEL_RELEASE)")
+	$(RUN) python -m model_prep.prepare_model "$(MODEL_ARCHIVE)" $(if $(strip $(MODEL_RELEASE)),--expected-version "$(MODEL_RELEASE)")
 
 switch-model: private override export MODEL_CONFIG_PATH := /app/artifacts/local-inference/serving/config.json
 switch-model: private override export MODEL_PATH :=
 switch-model: private override export MODEL_VERSION := $(MODEL_RELEASE)
 switch-model: $(if $(strip $(MODEL_RELEASE)),prepare-model)
 	$(require-model-release)
-	$(SERVING_COMPOSE) up -d --force-recreate --wait
+	$(SERVING_COMPOSE) up -d --build --force-recreate --wait
 
 lint:
-	$(RUN) ruff check .
-	$(RUN) ruff format --check .
+	$(RUN) ruff check frontend
+	$(RUN) ruff format --check frontend
+	$(GRADLE) checkstyleMain checkstyleTest spotlessCheck
 
 test:
-	$(RUN) pytest $(PYTEST_ARGS)
+	$(RUN) pytest frontend/tests $(PYTEST_ARGS)
+	$(GRADLE) test
+
+build:
+	$(GRADLE) bootJar
 
 up:
 	$(STACK_COMPOSE) up -d --build --wait
@@ -106,10 +117,10 @@ down:
 	$(STACK_COMPOSE) down
 
 verify-dvc:
-	$(RUN) python -m tests.verify_dvc
+	$(RUN) python frontend/tests/verify_dvc.py
 
 clean-preview:
-	uv run --no-sync scripts/clean.py --dry-run
+	uv run --project frontend --no-sync frontend/scripts/clean.py --dry-run
 
 clean:
-	uv run --no-sync scripts/clean.py
+	uv run --project frontend --no-sync frontend/scripts/clean.py

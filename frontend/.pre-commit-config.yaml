@@ -1,0 +1,13 @@
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: Ruff lint (frontend)
+        entry: uv run --project frontend --locked ruff check
+        language: system
+        files: '\.py$'
+      - id: ruff-format
+        name: Ruff format (frontend)
+        entry: uv run --project frontend --locked ruff format --check
+        language: system
+        files: '\.py$'

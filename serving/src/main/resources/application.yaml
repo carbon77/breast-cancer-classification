@@ -1,0 +1,26 @@
+server:
+  port: 8000
+spring:
+  application:
+    name: busi-api
+  servlet:
+    multipart:
+      max-file-size: 11MB
+      max-request-size: 11MB
+      resolve-lazily: true
+  jackson:
+    deserialization:
+      accept-float-as-int: false
+      fail-on-unknown-properties: false
+springdoc:
+  override-with-generic-response: false
+  api-docs:
+    path: /openapi.json
+  swagger-ui:
+    path: /docs
+busi:
+  model:
+    config-path: ${MODEL_CONFIG_PATH:}
+    path: ${MODEL_PATH:}
+    version: ${MODEL_VERSION:}
+  traces-endpoint: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:}

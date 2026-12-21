@@ -1,6 +1,7 @@
 """Интерфейс исследовательского прототипа BUSI."""
 
 import streamlit as st
+
 from busi_ui.images import MAX_FILE_MIB, decode_preview
 from busi_ui.results import clear_prediction, render_results
 
