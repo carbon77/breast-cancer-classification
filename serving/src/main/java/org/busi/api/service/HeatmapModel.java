@@ -5,7 +5,9 @@ import ai.onnxruntime.OrtEnvironment;
 import ai.onnxruntime.OrtException;
 import ai.onnxruntime.OrtSession;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
+import java.awt.image.DataBufferInt;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -208,7 +210,8 @@ public final class HeatmapModel implements AutoCloseable {
                             ? lower
                             : upper;
         }
-        int[] preview = ImagePixels.bicubic(ImagePixels.rgb(image), width, height, previewWidth, previewHeight);
+        BufferedImage overlay = resizePreview(image, previewWidth, previewHeight);
+        int[] preview = rgbBuffer(overlay);
         int[] mask = ImagePixels.bilinear(opacity, maskWidth, maskHeight, previewWidth, previewHeight);
         for (int i = 0; i < preview.length; i++) {
             int alpha = mask[i] & 255;
@@ -217,11 +220,33 @@ public final class HeatmapModel implements AutoCloseable {
                     | (blend((rgb >>> 8) & 255, 109, alpha) << 8)
                     | blend(rgb & 255, 0, alpha);
         }
-        var overlay = new BufferedImage(previewWidth, previewHeight, BufferedImage.TYPE_INT_RGB);
-        overlay.setRGB(0, 0, previewWidth, previewHeight, preview, 0, previewWidth);
         var png = new ByteArrayOutputStream();
         ImageIO.write(overlay, "png", png);
         return Base64.getEncoder().encodeToString(png.toByteArray());
+    }
+
+    private static BufferedImage resizePreview(BufferedImage image, int targetWidth, int targetHeight) {
+        var preview = new BufferedImage(image.getWidth(), image.getHeight(), BufferedImage.TYPE_INT_RGB);
+        ImagePixels.rgb(image, rgbBuffer(preview));
+        // Downscale in stages to limit aliasing on large reductions.
+        while (preview.getWidth() > targetWidth || preview.getHeight() > targetHeight) {
+            int width = Math.max(targetWidth, Math.ceilDiv(preview.getWidth(), 2));
+            int height = Math.max(targetHeight, Math.ceilDiv(preview.getHeight(), 2));
+            var resized = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+            var graphics = resized.createGraphics();
+            try {
+                graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+                graphics.drawImage(preview, 0, 0, width, height, null);
+            } finally {
+                graphics.dispose();
+            }
+            preview = resized;
+        }
+        return preview;
+    }
+
+    private static int[] rgbBuffer(BufferedImage image) {
+        return ((DataBufferInt) image.getRaster().getDataBuffer()).getData();
     }
 
     private static int blend(int background, int foreground, int opacity) {
