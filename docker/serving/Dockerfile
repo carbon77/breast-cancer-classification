@@ -1,13 +1,18 @@
-FROM ghcr.io/astral-sh/uv:0.11.15 AS uv
-FROM python:3.11-slim
+FROM eclipse-temurin:25-jdk-noble AS build
+WORKDIR /workspace
+COPY --chmod=0755 serving/gradlew ./
+COPY serving/gradle/ gradle/
+COPY serving/settings.gradle.kts serving/build.gradle.kts ./
+COPY serving/src/main/ src/main/
+RUN --mount=type=cache,target=/root/.gradle ./gradlew --no-daemon bootJar
 
-COPY --from=uv /uv /usr/local/bin/uv
+FROM eclipse-temurin:25-jre-noble
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --uid 10001 --no-create-home busi
 WORKDIR /app
-ENV PATH="/app/.venv/bin:$PATH" UV_PYTHON_DOWNLOADS=never PYTHONUNBUFFERED=1
-COPY pyproject.toml uv.lock .python-version ./
-RUN uv sync --locked --no-dev
-COPY serving/ serving/
-COPY busi/ busi/
-
+COPY --from=build /workspace/build/libs/busi-api.jar ./busi-api.jar
+USER 10001
 EXPOSE 8000
-CMD ["uvicorn", "serving.app:app", "--host", "0.0.0.0", "--no-access-log"]
+ENTRYPOINT ["java", "--enable-native-access=ALL-UNNAMED", "-Djava.awt.headless=true", "-jar", "busi-api.jar"]

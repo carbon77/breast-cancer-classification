@@ -2,7 +2,7 @@
 
 ## Запуск через Docker Compose
 
-Подготовьте артефакт и запустите FastAPI и Streamlit из корня проекта.
+Подготовьте артефакт и запустите API Spring Boot и Streamlit из корня проекта.
 
 ```sh
 make prepare-model
@@ -15,16 +15,16 @@ make down
 
 `make up` открывает API на `127.0.0.1:8000` после успешной загрузки модели и запускает [интерфейс Streamlit](../frontend/README.md) на `127.0.0.1:8501`. Стек сервинга использует отдельный Compose-проект от MLflow. Если порт 8000 занят, задайте другой через `SERVING_PORT`, например `SERVING_PORT=18000 make up`.
 
-## Запуск Uvicorn в WSL
+## Локальный запуск API
 
-Команды запускаются из корня проекта.
+Установите JDK 25. Команды запускаются из корня репозитория. В Windows используйте `.\serving\gradlew.bat -p serving` вместо `sh serving/gradlew -p serving`.
 
 ```bash
 make prepare-model
-uv run --locked uvicorn serving.app:app --no-access-log
+sh serving/gradlew -p serving bootRun
 ```
 
-Команда `make prepare-model` восстанавливает `exports/busi-batch.zip` через DVC и извлекает из него конфигурацию, манифест и ONNX в `artifacts/local-inference/serving/`. Для скачивания используйте [настройки доступа к DVC](../README.md#dvc). Архив содержит модель-кандидат, выбранную по validation.
+Команда `make prepare-model` восстанавливает `exports/busi-batch.zip` через DVC и готовит конфигурацию, манифест и графы ONNX в `artifacts/local-inference/serving/`. Для скачивания используйте [настройки доступа к DVC](../README.md#dvc). Архив содержит модель-кандидат, выбранную по validation. Если модель уже была установлена до перехода на Java, повторите подготовку для нужной версии, чтобы сгенерировать граф тепловой карты из имеющегося ZIP.
 
 Передайте PNG в поле `file` с помощью `curl`.
 
@@ -62,7 +62,8 @@ curl --fail-with-body -F 'file=@scan.png' 'http://127.0.0.1:8000/api/v1/predict?
 Локальная проверка с синтетической ONNX-моделью использует ту же команду, что и CI.
 
 ```sh
-uv run --locked python -m tests.smoke_api
+sh serving/gradlew -p serving check bootJar
+uv run --directory frontend --locked --group frontend python -m tests.smoke_api
 ```
 
 ## Настройки и смена модели
@@ -102,31 +103,20 @@ make switch-model MODEL_RELEASE=VERSION
 Сохраните ZIP действующей версии для отката. Подготовьте новый экспорт на хосте, пока текущий API обслуживает запросы.
 
 ```bash
-uv run --locked python -m serving.prepare_model /path/to/new-export.zip
+uv run --project frontend --locked python -m model_prep.prepare_model /path/to/new-export.zip
 ```
 
-Для нестандартного пути конфигурации передайте `--config-path`. Команда проверяет манифест, SHA‑256 и пробное предсказание, затем публикует папку версии и атомарно заменяет конфигурацию. Опубликованная версия допускает повторную установку того же артефакта. Если веса или манифест изменились, экспортируйте их под новым идентификатором версии.
+Для нестандартного пути конфигурации передайте `--config-path`. Команда проверяет манифест, SHA‑256 и пробное предсказание. Для поддерживаемой модели она готовит дополнительный граф ONNX для тепловых карт и проверяет его до атомарной замены конфигурации. Повторная установка использует проверенные файлы текущей версии. Если веса или манифест изменились, экспортируйте их под новым идентификатором версии.
 
-Если при запуске заданы `MODEL_PATH` и `MODEL_VERSION`, обновите их для новой версии или уберите переопределения. Для Compose пересоздайте экземпляр API и выполните проверку. При локальном запуске перезапустите Uvicorn с обновлённым окружением.
+Если при запуске заданы `MODEL_PATH` и `MODEL_VERSION`, обновите их для новой версии или уберите переопределения. Для Compose пересоздайте экземпляр API и выполните проверку. При локальном запуске перезапустите Gradle `bootRun` с обновлённым окружением.
 
 ```bash
-docker compose -p busi-serving -f compose.serving.yaml up -d --force-recreate --wait api
+docker compose -p busi-serving -f compose.serving.yaml up -d --build --force-recreate --wait api
 curl --fail http://127.0.0.1:8000/health
 curl --fail http://127.0.0.1:8000/model-info
 curl --fail-with-body -F 'file=@scan.png;type=image/png' http://127.0.0.1:8000/api/v1/predict
 ```
 
-Сверьте `model_version` в двух последних ответах с выбранным экспортом. Если проверка не прошла, выполните `serving.prepare_model` с предыдущим ZIP, восстановите прежние значения переменных и повторите перезапуск и проверки.
-
-Для локальной проверки артефакта можно напрямую вызвать `BusiPredictor`. Он проверяет манифест и SHA-256 файла ONNX и выполняет пробное предсказание в ONNX Runtime на CPU.
-
-```python
-from PIL import Image
-from serving.inference import BusiPredictor
-
-predictor = BusiPredictor("artifacts/local-inference/serving/config.json")
-with Image.open("scan.png") as image:
-    result = predictor.predict(image)
-```
+Сверьте `model_version` в двух последних ответах с выбранным экспортом. Если проверка не прошла, выполните `model_prep.prepare_model` с предыдущим ZIP, восстановите прежние значения переменных и повторите перезапуск и проверки.
 
 Маршруты и контракт HTTP описаны в [архитектуре](../docs/architecture.md). Предупреждение об исследовательском назначении и тепловые карты относятся к контракту приложения. Параметры измерений и результаты доступны в [отчёте о производительности](benchmark.md).

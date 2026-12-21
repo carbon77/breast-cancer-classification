@@ -16,3 +16,6 @@ artifacts/
 .pytest_cache/
 .ruff_cache/
 models/*.pt
+.gradle/
+/serving/build/
+*.egg-info/

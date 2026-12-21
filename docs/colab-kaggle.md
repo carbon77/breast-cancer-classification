@@ -55,8 +55,9 @@ import sys
 
 os.chdir(project)
 subprocess.run([sys.executable, "-m", "busi.prepare", "--root", str(root),
-                "--out", str(art)], check=True)
+                "--out", str(art)], cwd=project / "frontend", check=True)
 
+sys.path.insert(0, str(project / "frontend"))
 from busi.loading import loaders
 
 batches, preprocessing = loaders(root, art / "splits/split_v2.csv")
@@ -93,7 +94,7 @@ ZIP с моделью публикуется отдельно через [ком
 
 ```powershell
 make up STACK=mlflow
-uv run --with mlflow==3.10.1 python scripts/import_mlflow.py exports/busi-batch-report.zip --tracking-uri http://127.0.0.1:5000
+uv run --project frontend --with mlflow==3.10.1 python frontend/scripts/import_mlflow.py exports/busi-batch-report.zip --tracking-uri http://127.0.0.1:5000
 ```
 
 В [локальном MLflow](http://127.0.0.1:5000) откройте эксперимент **BUSI ultrasound classification · batch**. В нём видны параметры, история метрик по эпохам и файлы каждого запуска. Внутри ZIP отчёта доступны `summary.csv` с результатами и `series.json` со статусом экспорта каждой архитектуры. Повторный импорт того же архива обновляет существующие запуски. После `make down STACK=mlflow` база PostgreSQL и файлы артефактов сохраняются в томах Docker.
@@ -107,8 +108,8 @@ uv run --with mlflow==3.10.1 python scripts/import_mlflow.py exports/busi-batch-
 Из корня проекта импортируйте скачанный ZIP и откройте интерфейс MLflow:
 
 ```shell
-uv run --with mlflow==3.10.1 python scripts/import_mlflow.py "/path/to/busi-mlflow-series.zip"
-uv run --with mlflow==3.10.1 mlflow ui --backend-store-uri sqlite:///artifacts/imported-mlflow/mlflow.db
+uv run --project frontend --with mlflow==3.10.1 python frontend/scripts/import_mlflow.py "/path/to/busi-mlflow-series.zip"
+uv run --project frontend --with mlflow==3.10.1 mlflow ui --backend-store-uri sqlite:///artifacts/imported-mlflow/mlflow.db
 ```
 
 Параметр `--tracking-uri` команды импорта выбирает существующий сервер. Повторный импорт дополняет тот же run и сохраняет номера эпох.

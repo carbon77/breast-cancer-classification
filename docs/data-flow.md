@@ -36,7 +36,7 @@ Kaggle Breast Ultrasound Images Dataset
        Версионированный ONNX + манифест (DVC)
                 |
                 v
- FastAPI: validate -> preprocess -> predict
+ Spring Boot: validate -> preprocess -> predict
                 |
                 v
  Streamlit: класс + оценки + версия + предупреждение

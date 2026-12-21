@@ -18,3 +18,7 @@ exports/*.zip
 !**/.env.example
 **/.aws
 models/*.pt
+serving/.gradle
+serving/build
+**/*.egg-info
+**/.venv

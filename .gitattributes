@@ -1,1 +1,3 @@
 artifacts/splits/*.csv -text
+serving/gradlew text eol=lf
+serving/gradlew.bat text eol=crlf

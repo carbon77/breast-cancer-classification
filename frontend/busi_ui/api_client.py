@@ -1,4 +1,4 @@
-"""Запросы к FastAPI и проверка ответов модели."""
+"""Запросы к API инференса и проверка ответов модели."""
 
 import json
 import logging
@@ -48,7 +48,7 @@ request_logger.propagate = False
 def request_inference(
     content: bytes, filename: str, *, include_heatmap: bool = False
 ) -> dict:
-    """Отправить PNG в FastAPI и преобразовать ошибки запроса и ответа в ValueError."""
+    """Отправить PNG в API и преобразовать ошибки запроса и ответа в ValueError."""
     api_url = os.environ.get("BUSI_API_URL", "").strip() or DEFAULT_API_URL
     route = "/api/v1/predict"
     prediction_url = f"{api_url.rstrip('/')}{route}"

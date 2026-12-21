@@ -4,7 +4,7 @@
 
 ## Быстрый старт
 
-Понадобятся Git, uv и Python 3.11 или новее. Из терминала выполните:
+Понадобятся Git, uv, Python 3.11 или новее и JDK 25. Из терминала выполните:
 
 ```sh
 git clone https://github.com/carbon77/breast-cancer-classification.git
@@ -13,41 +13,41 @@ make install
 make test
 ```
 
-Тесты используют временные данные. Без GNU Make выполните после клонирования `uv sync --locked` и `uv run --locked pytest`.
+Тесты используют временные данные. Без GNU Make запустите `uv run --project frontend --locked pytest frontend/tests` и `sh serving/gradlew -p serving check`. В Windows используйте `.\serving\gradlew.bat -p serving check`.
 
 ## Запуск через Docker Compose
 
 | Команда | Сервисы |
 |---|---|
-| `make up` или `make up STACK=serving` | FastAPI и Streamlit |
+| `make up` или `make up STACK=serving` | Spring Boot и Streamlit |
 | `make up STACK=mlflow` | MLflow и PostgreSQL |
-| `make up STACK=observability` | FastAPI, Streamlit и мониторинг |
+| `make up STACK=observability` | Spring Boot, Streamlit и мониторинг |
 | `make up STACK=all` | Все сервисы из `compose.all.yaml` |
 
 Для остановки используйте `make down` с тем же значением `STACK`. Для `all` подготовьте модель и задайте `MLFLOW_POSTGRES_PASSWORD` в `.env`. Перед запуском `all` остановите ранее запущенные стеки, чтобы освободить общие порты. Проект `busi-all` использует собственные тома Docker. См. инструкции по [подготовке модели](serving/README.md#запуск-через-docker-compose) и [настройке MLflow](docs/colab-kaggle.md#локальный-просмотр-batch-экспериментов).
 
 ## Окружение разработчика
 
-Для разработки uv выбирает Python 3.11 по файлу `.python-version`. Установите зависимости из lock-файла и подключите хуки в каждом новом клоне:
+Для разработки uv выбирает Python 3.11 по файлу `frontend/.python-version`. Установите зависимости из lock-файла и подключите хуки в каждом новом клоне:
 
 ```sh
-uv sync --locked
-uv run --locked pre-commit install
+uv sync --project frontend --locked
+uv run --project frontend --locked pre-commit install --config frontend/.pre-commit-config.yaml
 ```
 
-При коммите хуки проверяют изменённые Python-файлы. Для проверки всего проекта используйте `uv run --locked pre-commit run --all-files`. Для локальной проверки запустите `make lint` и `make test`. Порядок работы с ветками и PR описан в [CONTRIBUTING.md](CONTRIBUTING.md).
+При коммите хуки проверяют изменённые Python-файлы. Для проверки всех Python-файлов используйте `uv run --project frontend --locked pre-commit run --config frontend/.pre-commit-config.yaml --all-files`. Для общей проверки запустите `make lint` и `make test`. Java-форматирование применяется командой `sh serving/gradlew -p serving spotlessApply`, а `make build` собирает JAR в `serving/build/libs/`. Порядок работы с ветками и PR описан в [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Карта проекта
 
 | Каталог или файл | Назначение |
 |---|---|
-| [busi/](busi/) | Аудит BUSI, разбиение и загрузчики изображений |
+| [frontend/busi/](frontend/busi/) | Аудит BUSI, разбиение и загрузчики изображений |
 | [data/busi.dvc](data/busi.dvc) | DVC-указатель на исходный датасет |
-| [serving/](serving/README.md) | API инференса |
-| [frontend/](frontend/README.md) | Интерфейс загрузки УЗИ и просмотра результата |
+| [serving/](serving/README.md) | API на Java 25 и Spring Boot 4, сборка Gradle |
+| [frontend/](frontend/README.md) | Streamlit, Python-проект и подготовка моделей |
 | [configs/](configs/README.md) | Параметры экспериментов и сервиса |
 | [notebooks/](notebooks/) | Исследовательский анализ данных, обучение и оценка моделей |
-| [tests/](tests/) | Тесты и проверки входов и DVC |
+| [frontend/tests/](frontend/tests/) | Тесты Python, проверки входов и DVC |
 | [docs/](docs/README.md) | Архитектура, эксперименты и инструкции |
 
 ## Подготовка BUSI
@@ -56,13 +56,13 @@ uv run --locked pre-commit install
 
 | Источник | GNU Make | Эквивалент через uv |
 |---|---|---|
-| Настроен доступ к DVC | `make pull`, затем `make prepare` | `uv run --locked dvc pull data/busi.dvc`, затем `uv run --locked python -m busi.prepare` |
-| Первая загрузка из [Kaggle](https://www.kaggle.com/datasets/aryashah2k/breast-ultrasound-images-dataset) | `make download` | `uv run --locked python -m busi.prepare --kaggle` |
-| BUSI уже распакован | `make prepare` для стандартного пути `data/busi` | `uv run --locked python -m busi.prepare --root "<каталог>"` |
+| Настроен доступ к DVC | `make pull`, затем `make prepare` | `uv run --project frontend --locked dvc pull data/busi.dvc`, затем `uv run --project frontend --locked python -m busi.prepare` |
+| Первая загрузка из [Kaggle](https://www.kaggle.com/datasets/aryashah2k/breast-ultrasound-images-dataset) | `make download` | `uv run --project frontend --locked python -m busi.prepare --kaggle` |
+| BUSI уже распакован | `make prepare` для стандартного пути `data/busi` | `uv run --project frontend --locked python -m busi.prepare --root "<каталог>"` |
 
 Для `--root` укажите родительскую папку каталогов `normal`, `benign` и `malignant`. Загрузка из Kaggle создаёт `data/busi` и сразу запускает подготовку, поэтому каталог назначения должен отсутствовать. Для другой версии данных задайте отдельный каталог результатов через `--out`.
 
-`make clean-preview` показывает содержимое верхнего уровня `data/` и `artifacts/`, которое удалит `make clean`. Очистка сохраняет каталог версий split, DVC-указатели и скрытые служебные файлы. Она удаляет в том числе локальный BUSI, отчёты и графики. Для восстановления данных и отчётов используйте команды `make pull`, `make prepare`. Без Make скрипт запускается через `uv run --no-sync scripts/clean.py`; для предварительного просмотра добавьте `--dry-run`.
+`make clean-preview` показывает содержимое верхнего уровня `data/` и `artifacts/`, которое удалит `make clean`. Очистка сохраняет каталог версий split, DVC-указатели и скрытые служебные файлы. Она удаляет в том числе локальный BUSI, отчёты и графики. Для восстановления данных и отчётов используйте команды `make pull`, `make prepare`. Без Make скрипт запускается через `uv run --project frontend --no-sync frontend/scripts/clean.py`; для предварительного просмотра добавьте `--dry-run`.
 
 ## Аудит и EDA
 
@@ -89,29 +89,29 @@ uv run --locked pre-commit install
 
 Git хранит [указатель на BUSI](data/busi.dvc) и настройки DVC. DVC хранит исходные файлы BUSI. Разбиение и его контрольная сумма создаются локально при подготовке. Основной DVC remote `storage` указывает на `s3://zakatov-dash-app/dvc` в Yandex Object Storage. В [.dvc/config](.dvc/config) заданы endpoint `https://storage.yandexcloud.net` и регион `ru-central1`.
 
-Установите зависимости командой `uv sync --locked`. Для доступа к бакету задайте `AWS_ACCESS_KEY_ID` и `AWS_SECRET_ACCESS_KEY` в окружении или выберите настроенный профиль через `AWS_PROFILE`. Для восстановления нужен доступ на чтение объектов и просмотр префикса, для публикации — также на запись.
+Установите зависимости командой `uv sync --project frontend --locked`. Для доступа к бакету задайте `AWS_ACCESS_KEY_ID` и `AWS_SECRET_ACCESS_KEY` в окружении или выберите настроенный профиль через `AWS_PROFILE`. Для восстановления нужен доступ на чтение объектов и просмотр префикса, для публикации — также на запись.
 
-Для локального файла настроек скопируйте [.env.example](.env.example) в `.env`. Оставьте только используемые строки: либо `AWS_PROFILE` с именем профиля, либо пару `AWS_ACCESS_KEY_ID` и `AWS_SECRET_ACCESS_KEY` со значениями. Передайте переменные через окружение оболочки или загрузите файл явно: `uv run --locked --env-file .env dvc pull data/busi.dvc`. Переменная `BUSI_ROOT` указывает путь к распакованным данным для `tests.verify_inputs`; при стандартном пути `data/busi` строку можно удалить. Индивидуальные параметры DVC можно хранить в `.dvc/config.local`.
+Для локального файла настроек скопируйте [.env.example](.env.example) в `.env`. Оставьте только используемые строки: либо `AWS_PROFILE` с именем профиля, либо пару `AWS_ACCESS_KEY_ID` и `AWS_SECRET_ACCESS_KEY` со значениями. Передайте переменные через окружение оболочки или загрузите файл явно: `uv run --project frontend --locked --env-file .env dvc pull data/busi.dvc`. Переменная `BUSI_ROOT` указывает путь к распакованным данным для `frontend/tests/verify_inputs.py`; при стандартном пути `data/busi` строку можно удалить. Индивидуальные параметры DVC можно хранить в `.dvc/config.local`.
 
-Команда `make pull` восстанавливает BUSI, а `make push` публикует его в S3. Без Make используйте `uv run --locked dvc pull data/busi.dvc` и `uv run --locked dvc push data/busi.dvc`. Для работы в Colab распакованный датасет можно скопировать из восстановленного каталога `data/busi` в папку Drive, указанную в ноутбуке.
+Команда `make pull` восстанавливает BUSI, а `make push` публикует его в S3. Без Make используйте `uv run --project frontend --locked dvc pull data/busi.dvc` и `uv run --project frontend --locked dvc push data/busi.dvc`. Для работы в Colab распакованный датасет можно скопировать из восстановленного каталога `data/busi` в папку Drive, указанную в ноутбуке.
 
-Локальное хранилище по-прежнему доступно через `-r local`, например `uv run dvc pull -r local data/busi.dvc`.
+Локальное хранилище по-прежнему доступно через `-r local`, например `uv run --project frontend --locked dvc pull -r local data/busi.dvc`.
 
 Для приложения публикуйте отдельный ONNX ZIP из ноутбука 03 через [команды Make и DVC](serving/README.md#версии-из-ноутбука-03).
 
-Для регистрации тренировочного checkpoint сохраните его вместе с preprocessing, затем выполните `uv run dvc add models/model.pt` и `uv run dvc push models/model.pt.dvc`. Включите указатель и созданный DVC файл .gitignore в тот же Git-коммит, что и метаданные версии split. Для восстановления используйте `uv run dvc pull models/model.pt.dvc`.
+Для регистрации тренировочного checkpoint сохраните его вместе с preprocessing, затем выполните `uv run --project frontend --locked dvc add models/model.pt` и `uv run --project frontend --locked dvc push models/model.pt.dvc`. Включите указатель и созданный DVC файл .gitignore в тот же Git-коммит, что и метаданные версии split. Для восстановления используйте `uv run --project frontend --locked dvc pull models/model.pt.dvc`.
 
 ## Самостоятельная локальная проверка
 
 Из корня проекта с восстановленным BUSI выполните:
 
 ```shell
-uv sync --locked
-uv run --locked python -c "import onnxruntime as ort; assert 'CPUExecutionProvider' in ort.get_available_providers(); print(ort.get_available_providers())"
+uv sync --project frontend --locked
+uv run --project frontend --locked python -c "import onnxruntime as ort; assert 'CPUExecutionProvider' in ort.get_available_providers(); print(ort.get_available_providers())"
 make test
-uv run --locked python -m busi.prepare --root data/busi
-uv run --locked python -c "from pathlib import Path; import hashlib; p=Path('artifacts/splits/split_v2.csv'); assert hashlib.sha256(p.read_bytes()).hexdigest() == '5042084b87743cadaabd42319e03f7fbe87fb2976995039d1daf596217aa8ed7'"
-uv run --locked python -m tests.verify_dvc
+uv run --project frontend --locked python -m busi.prepare --root data/busi
+uv run --project frontend --locked python -c "from pathlib import Path; import hashlib; p=Path('artifacts/splits/split_v2.csv'); assert hashlib.sha256(p.read_bytes()).hexdigest() == '5042084b87743cadaabd42319e03f7fbe87fb2976995039d1daf596217aa8ed7'"
+uv run --project frontend --locked python frontend/tests/verify_dvc.py
 ```
 
 Подготовка сравнивает заново вычисленный split с существующим CSV перед записью. Проверка DVC восстанавливает BUSI и бинарный артефакт с контрольной суммой split во временном каталоге и сверяет содержимое.

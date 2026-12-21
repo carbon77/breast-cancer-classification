@@ -1,0 +1,50 @@
+package org.busi.api;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.awt.image.BufferedImage;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+class InferenceMathTest {
+    @Test
+    void normalizesRawGrayscaleSamplesInRgbChannelOrder() {
+        var image = new BufferedImage(2, 3, BufferedImage.TYPE_BYTE_GRAY);
+        image.getRaster().setSamples(0, 0, 2, 3, 0, new int[] {128, 128, 128, 128, 128, 128});
+        var config = new ModelBundle.Preprocessing(
+                List.of(4, 6),
+                "RGB",
+                "bilinear",
+                new float[] {0.25f, 0.5f, 0.75f},
+                new float[] {0.5f, 0.25f, 0.125f},
+                ModelBundle.CLASSES);
+        float[] tensor = BusiPredictor.preprocess(image, config);
+        assertThat(tensor).hasSize(72);
+        for (int channel = 0; channel < 3; channel++) {
+            float expected = (128 / 255f - config.mean()[channel]) / config.std()[channel];
+            for (int i = 0; i < 24; i++) {
+                assertThat(tensor[channel * 24 + i]).isEqualTo(expected);
+            }
+        }
+    }
+
+    @Test
+    void softmaxIsStableAndRejectsBadModelOutputs() {
+        var scores = BusiPredictor.scores(new float[][] {{1000, 1002, 1001}});
+        assertThat(scores.label()).isEqualTo("benign");
+        assertThat(scores.probabilities().keySet()).containsExactlyElementsOf(ModelBundle.CLASSES);
+        assertThat(scores.probabilities().get("benign"))
+                .isCloseTo(0.6652409558, org.assertj.core.data.Offset.offset(1e-9));
+        assertThatThrownBy(() -> BusiPredictor.scores(new float[][] {{0, Float.NaN, 0}}))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> BusiPredictor.scores(new float[][] {{0, 0}}))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void gradCamWeightsChannelsAndClipsNegativeValues() {
+        float[][] importance = HeatmapModel.gradCam(new float[][][] {{{1, 4}}, {{3, 1}}}, new float[] {-2, 2});
+        assertThat(importance[0]).containsExactly(2, 0);
+    }
+}
