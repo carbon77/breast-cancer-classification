@@ -21,7 +21,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Owns the warmed ONNX sessions and runs CPU inference for uploaded images. */
+/** Управляет прогретыми сессиями ONNX и выполняет инференс загруженных изображений на CPU. */
 @Component
 public final class BusiPredictor implements AutoCloseable {
     private static final Logger LOG = LoggerFactory.getLogger(BusiPredictor.class);
@@ -33,7 +33,7 @@ public final class BusiPredictor implements AutoCloseable {
     private final ServingMetrics metrics;
     private final ApiTracing tracing;
 
-    BusiPredictor(JsonMapper mapper, ModelProperties properties, ServingMetrics metrics, ApiTracing tracing)
+    public BusiPredictor(JsonMapper mapper, ModelProperties properties, ServingMetrics metrics, ApiTracing tracing)
             throws IOException, OrtException {
         this.metrics = metrics;
         this.tracing = tracing;
@@ -128,7 +128,7 @@ public final class BusiPredictor implements AutoCloseable {
         }
     }
 
-    static float[] preprocess(BufferedImage image, ModelBundle.Preprocessing config) {
+    public static float[] preprocess(BufferedImage image, ModelBundle.Preprocessing config) {
         int[] pixels = ImagePixels.bilinear(
                 ImagePixels.rgb(image), image.getWidth(), image.getHeight(), config.width(), config.height());
         float[] tensor = new float[Math.multiplyExact(3, pixels.length)];
@@ -155,10 +155,16 @@ public final class BusiPredictor implements AutoCloseable {
         }
     }
 
-    /** Stores the winning class and the normalized probabilities in model class order. */
-    record Scores(int index, String label, Map<String, Double> probabilities) {}
+    /**
+     * Хранит выбранный класс и нормализованные вероятности в порядке классов модели.
+     *
+     * @param index индекс выбранного класса
+     * @param label название выбранного класса
+     * @param probabilities вероятности по классам
+     */
+    public record Scores(int index, String label, Map<String, Double> probabilities) {}
 
-    static Scores scores(float[][] logits) {
+    public static Scores scores(float[][] logits) {
         var classes = ModelBundle.CLASSES;
         if (logits.length != 1 || logits[0].length != classes.size()) {
             throw new IllegalArgumentException("Expected one finite logit per BUSI class");

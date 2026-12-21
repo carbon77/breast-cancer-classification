@@ -24,19 +24,19 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.servlet.HandlerMapping;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Assigns request IDs, records prediction metrics and traces, and writes structured HTTP request logs. */
+/** Назначает идентификаторы HTTP-запросов, собирает метрики и трассы предсказаний и ведёт структурированный журнал. */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 10)
-final class RequestObservability extends OncePerRequestFilter {
+public final class RequestObservability extends OncePerRequestFilter {
     private static final Logger LOG = LoggerFactory.getLogger("busi.requests");
     private static final Pattern REQUEST_ID =
             Pattern.compile("(?i)([a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})");
-    static final String MODE_ATTRIBUTE = RequestObservability.class.getName() + ".heatmap";
+    public static final String MODE_ATTRIBUTE = RequestObservability.class.getName() + ".heatmap";
     private final JsonMapper json;
     private final ServingMetrics metrics;
     private final ApiTracing tracing;
 
-    RequestObservability(JsonMapper json, ServingMetrics metrics, ApiTracing tracing) {
+    public RequestObservability(JsonMapper json, ServingMetrics metrics, ApiTracing tracing) {
         this.json = json;
         this.metrics = metrics;
         this.tracing = tracing;
@@ -85,13 +85,13 @@ final class RequestObservability extends OncePerRequestFilter {
         }
     }
 
-    static String requestId(String candidate) {
+    public static String requestId(String candidate) {
         return candidate != null && REQUEST_ID.matcher(candidate).matches()
                 ? candidate
                 : UUID.randomUUID().toString().replace("-", "");
     }
 
-    static String heatmapMode(String query) {
+    public static String heatmapMode(String query) {
         String mode = "false";
         if (query == null) {
             return mode;

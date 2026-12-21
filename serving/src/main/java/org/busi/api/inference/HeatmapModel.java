@@ -18,14 +18,25 @@ import javax.imageio.ImageIO;
 import org.busi.api.dto.ApiResponses;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Uses an auxiliary ONNX session to render Grad-CAM or attention rollout as a PNG overlay. */
-final class HeatmapModel implements AutoCloseable {
+/** Строит PNG-наложение методом Grad-CAM или Attention Rollout с помощью вспомогательной сессии ONNX. */
+public final class HeatmapModel implements AutoCloseable {
     private static final int MAX_OVERLAY_SIDE = 1024;
     private static final int VIT_HEADS = 3;
     private static final int VIT_LAYERS = 12;
 
-    /** Links the auxiliary graph to the source model and describes how to interpret its outputs. */
-    record Metadata(
+    /**
+     * Связывает вспомогательный граф с исходной моделью и описывает его выходы.
+     *
+     * @param schemaVersion версия схемы метаданных
+     * @param sourceSha256 контрольная сумма исходной модели
+     * @param modelSha256 контрольная сумма вспомогательного графа
+     * @param modelPath путь к вспомогательному графу относительно метаданных
+     * @param method метод построения тепловой карты
+     * @param outputs имена выходов вспомогательного графа
+     * @param classWeights веса классов для Grad-CAM
+     * @param patchGrid число строк и столбцов сетки патчей для Attention Rollout
+     */
+    public record Metadata(
             @JsonProperty("schema_version") int schemaVersion,
             @JsonProperty("source_sha256") String sourceSha256,
             @JsonProperty("model_sha256") String modelSha256,
@@ -45,7 +56,7 @@ final class HeatmapModel implements AutoCloseable {
         this.input = input;
     }
 
-    static HeatmapModel load(JsonMapper mapper, OrtEnvironment environment, ModelBundle bundle)
+    public static HeatmapModel load(JsonMapper mapper, OrtEnvironment environment, ModelBundle bundle)
             throws IOException, OrtException {
         Path metadataPath = bundle.heatmapPath();
         Metadata metadata = mapper.readValue(Files.readAllBytes(metadataPath), Metadata.class);
@@ -79,13 +90,13 @@ final class HeatmapModel implements AutoCloseable {
         }
     }
 
-    ApiResponses.Heatmap overlay(BufferedImage image, OnnxTensor tensor, int classIndex)
+    public ApiResponses.Heatmap overlay(BufferedImage image, OnnxTensor tensor, int classIndex)
             throws OrtException, IOException {
         float[][] importance = saliency(tensor, classIndex);
         return new ApiResponses.Heatmap(true, metadata.method(), "png", renderOverlay(image, importance));
     }
 
-    float[][] saliency(OnnxTensor tensor, int classIndex) throws OrtException {
+    public float[][] saliency(OnnxTensor tensor, int classIndex) throws OrtException {
         try (var results = session.run(Map.of(input, tensor))) {
             if ("grad-cam".equals(metadata.method())) {
                 float[][][][] features = output(results, metadata.outputs().getFirst());
@@ -103,7 +114,7 @@ final class HeatmapModel implements AutoCloseable {
         return (float[][][][]) results.get(name).orElseThrow().getValue();
     }
 
-    static float[][] gradCam(float[][][] features, float[] weights) {
+    public static float[][] gradCam(float[][][] features, float[] weights) {
         int height = features[0].length;
         int width = features[0][0].length;
         if (weights.length != features.length) {
@@ -160,7 +171,7 @@ final class HeatmapModel implements AutoCloseable {
         return importance;
     }
 
-    static String renderOverlay(BufferedImage image, float[][] importance) throws IOException {
+    public static String renderOverlay(BufferedImage image, float[][] importance) throws IOException {
         float peak = 0;
         for (float[] row : importance) {
             for (float value : row) {

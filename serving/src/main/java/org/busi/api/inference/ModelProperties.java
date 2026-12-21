@@ -3,16 +3,22 @@ package org.busi.api.inference;
 import java.nio.file.Path;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
-/** Binds the configuration path, model file override, and expected version used at startup. */
+/**
+ * Задаёт параметры загрузки модели при запуске сервиса.
+ *
+ * @param configPath путь к файлу конфигурации
+ * @param path путь к файлу модели, если он задан отдельно
+ * @param version версия модели, которую сервис ожидает загрузить
+ */
 @ConfigurationProperties("busi.model")
-record ModelProperties(String configPath, String path, String version) {
+public record ModelProperties(String configPath, String path, String version) {
     private static final Path DEFAULT_CONFIGURATION = Path.of("artifacts/local-inference/serving/config.json");
 
-    Path configuration() {
+    public Path configuration() {
         return hasValue(configPath) ? Path.of(configPath) : DEFAULT_CONFIGURATION;
     }
 
-    Path modelOverride() {
+    public Path modelOverride() {
         return hasValue(path) ? Path.of(path) : null;
     }
 

@@ -12,20 +12,20 @@ import javax.imageio.ImageReader;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import org.springframework.web.multipart.MultipartFile;
 
-/** Checks file size, image dimensions, and PNG checksums before decoding an upload. */
-final class PngImages {
-    static final int MAX_FILE_BYTES = 10 * 1024 * 1024;
-    static final int MAX_REQUEST_BYTES = 11 * 1024 * 1024;
-    static final String INVALID_IMAGE = "Не удалось прочитать изображение.";
-    static final String UNSUPPORTED_IMAGE = "Поддерживаются только изображения PNG.";
-    static final String UPLOAD_TOO_LARGE = "Лимиты загрузки: файл 10 МиБ, запрос 11 МиБ, изображение 16 Мп.";
+/** Проверяет размер файла, размеры изображения и контрольные суммы PNG перед декодированием. */
+public final class PngImages {
+    public static final int MAX_FILE_BYTES = 10 * 1024 * 1024;
+    public static final int MAX_REQUEST_BYTES = 11 * 1024 * 1024;
+    public static final String INVALID_IMAGE = "Не удалось прочитать изображение.";
+    public static final String UNSUPPORTED_IMAGE = "Поддерживаются только изображения PNG.";
+    public static final String UPLOAD_TOO_LARGE = "Лимиты загрузки: файл 10 МиБ, запрос 11 МиБ, изображение 16 Мп.";
     private static final long MAX_IMAGE_PIXELS = 16_000_000;
     private static final byte[] PNG_SIGNATURE = {(byte) 137, 80, 78, 71, 13, 10, 26, 10};
     private static final int IEND = 0x49454E44;
 
     private PngImages() {}
 
-    static BufferedImage decode(MultipartFile upload) {
+    public static BufferedImage decode(MultipartFile upload) {
         if (upload.getSize() > MAX_FILE_BYTES) {
             throw new ApiException(413, UPLOAD_TOO_LARGE);
         }

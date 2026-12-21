@@ -1,6 +1,9 @@
 package org.busi.api.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
@@ -14,14 +17,16 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Arrays;
 import javax.imageio.ImageIO;
+import org.busi.api.inference.BusiPredictor;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Exercises the running HTTP API with a synthetic ONNX model. */
+/** Проверяет работающий HTTP API на синтетической модели ONNX. */
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
@@ -29,7 +34,7 @@ import tools.jackson.databind.json.JsonMapper;
             "busi.model.version=synthetic-mean",
             "busi.traces-endpoint="
         })
-class PredictionApiTest {
+public class PredictionApiTest {
     private static final String PREDICT = "/api/v1/predict";
     private static final byte[] HEAD = ("--busi\r\nContent-Disposition: form-data; name=\"file\"; "
                     + "filename=\"scan.png\"\r\nContent-Type: application/octet-stream\r\n\r\n")
@@ -42,13 +47,16 @@ class PredictionApiTest {
     @LocalServerPort
     private int port;
 
+    @MockitoSpyBean
+    private BusiPredictor predictor;
+
     @AfterAll
-    static void closeClient() {
+    public static void closeClient() {
         HTTP.close();
     }
 
     @Test
-    void exposesHealthModelInfoAndSwagger() throws Exception {
+    public void exposesHealthModelInfoAndSwagger() throws Exception {
         assertThat(json(get("/health"))).isEqualTo(JSON.readTree("{\"status\":\"ok\"}"));
         JsonNode info = json(get("/model-info"));
         assertThat(info.path("model_name").asString()).isEqualTo("channel-means");
@@ -66,7 +74,7 @@ class PredictionApiTest {
     }
 
     @Test
-    void predictsAndReportsUnavailableHeatmapsWithoutCountingTheScanTwice() throws Exception {
+    public void predictsAndReportsUnavailableHeatmapsWithoutCountingTheScanTwice() throws Exception {
         byte[] image = image("png", 8, 8);
         String requestId = "0ea2b1d1-2bf3-4f82-a5d1-89bdbcf4c67f";
         var plain = post(PREDICT, image, requestId);
@@ -92,7 +100,7 @@ class PredictionApiTest {
     }
 
     @Test
-    void validatesFileFormatIntegrityAndQuery() throws Exception {
+    public void validatesFileFormatIntegrityAndQuery() throws Exception {
         var invalid = post(PREDICT, new byte[0], "invalid");
         assertThat(invalid.statusCode()).isEqualTo(400);
         assertThat(invalid.headers().firstValue("X-Request-ID").orElseThrow()).matches("[0-9a-f]{32}");
@@ -114,7 +122,7 @@ class PredictionApiTest {
     }
 
     @Test
-    void limitsPixelsFileBytesAndChunkedMultipartRequests() throws Exception {
+    public void limitsPixelsFileBytesAndChunkedMultipartRequests() throws Exception {
         assertTooLarge(post(PREDICT, image("png", 4001, 4000), null));
         assertTooLarge(post(PREDICT, new byte[PngImages.MAX_FILE_BYTES + 1], null));
         byte[] body = multipart(new byte[PngImages.MAX_REQUEST_BYTES]);
@@ -123,6 +131,18 @@ class PredictionApiTest {
                 .POST(HttpRequest.BodyPublishers.ofInputStream(() -> new ByteArrayInputStream(body)))
                 .build();
         assertTooLarge(HTTP.send(chunked, HttpResponse.BodyHandlers.ofString()));
+    }
+
+    @Test
+    public void returnsPlainTextForUnexpectedPredictionFailures() throws Exception {
+        doThrow(new IllegalStateException("synthetic backend failure"))
+                .when(predictor)
+                .predict(any(BufferedImage.class), eq(false));
+
+        var response = post(PREDICT, image("png", 8, 8), null);
+        assertThat(response.statusCode()).isEqualTo(500);
+        assertThat(response.headers().firstValue("Content-Type").orElseThrow()).startsWith("text/plain");
+        assertThat(response.body()).isEqualTo("Internal Server Error");
     }
 
     private static void assertTooLarge(HttpResponse<String> response) {

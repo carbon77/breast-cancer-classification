@@ -7,10 +7,10 @@ import java.awt.image.BufferedImage;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/** Verifies preprocessing, softmax, and Grad-CAM on deterministic inputs. */
-class InferenceMathTest {
+/** Проверяет предобработку, softmax и Grad-CAM на фиксированных входных данных. */
+public class InferenceMathTest {
     @Test
-    void normalizesRawGrayscaleSamplesInRgbChannelOrder() {
+    public void normalizesRawGrayscaleSamplesInRgbChannelOrder() {
         var image = new BufferedImage(2, 3, BufferedImage.TYPE_BYTE_GRAY);
         image.getRaster().setSamples(0, 0, 2, 3, 0, new int[] {128, 128, 128, 128, 128, 128});
         var config = new ModelBundle.Preprocessing(
@@ -31,7 +31,7 @@ class InferenceMathTest {
     }
 
     @Test
-    void softmaxIsStableAndRejectsBadModelOutputs() {
+    public void softmaxIsStableAndRejectsBadModelOutputs() {
         var scores = BusiPredictor.scores(new float[][] {{1000, 1002, 1001}});
         assertThat(scores.label()).isEqualTo("benign");
         assertThat(scores.probabilities().keySet()).containsExactlyElementsOf(ModelBundle.CLASSES);
@@ -44,7 +44,7 @@ class InferenceMathTest {
     }
 
     @Test
-    void gradCamWeightsChannelsAndClipsNegativeValues() {
+    public void gradCamWeightsChannelsAndClipsNegativeValues() {
         float[][] importance = HeatmapModel.gradCam(new float[][][] {{{1, 4}}, {{3, 1}}}, new float[] {-2, 2});
         assertThat(importance[0]).containsExactly(2, 0);
     }

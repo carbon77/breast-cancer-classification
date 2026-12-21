@@ -18,7 +18,7 @@ import java.util.Collections;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-/** Creates OpenTelemetry spans for prediction requests and their inference steps. */
+/** Создаёт спаны OpenTelemetry для запросов на предсказание и этапов инференса. */
 @Component
 public final class ApiTracing implements AutoCloseable {
     private static final TextMapGetter<HttpServletRequest> HEADERS = new TextMapGetter<>() {
@@ -34,10 +34,10 @@ public final class ApiTracing implements AutoCloseable {
     };
 
     /**
-     * An inference step that can return a result or throw a checked exception.
+     * Этап инференса, который возвращает результат или выбрасывает проверяемое исключение.
      *
-     * @param <T> the result type
-     * @param <E> the checked exception type
+     * @param <T> тип результата
+     * @param <E> тип проверяемого исключения
      */
     @FunctionalInterface
     public interface Operation<T, E extends Exception> {
@@ -47,7 +47,7 @@ public final class ApiTracing implements AutoCloseable {
     private final SdkTracerProvider provider;
     private final Tracer tracer;
 
-    ApiTracing(@Value("${busi.traces-endpoint:}") String endpoint) {
+    public ApiTracing(@Value("${busi.traces-endpoint:}") String endpoint) {
         if (endpoint.isBlank()) {
             provider = null;
             tracer = OpenTelemetry.noop().getTracer("busi-api");

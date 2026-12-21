@@ -11,7 +11,7 @@ import java.io.IOException;
 import java.util.List;
 import org.springframework.stereotype.Component;
 
-/** Records request, model, and prediction metrics for Prometheus. */
+/** Собирает метрики запросов, модели и предсказаний для Prometheus. */
 @Component
 public final class ServingMetrics {
     private static final double[] LATENCY = {0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10, 20, 40, 60};
@@ -55,7 +55,7 @@ public final class ServingMetrics {
             DIMENSIONS,
             "dimension");
 
-    ServingMetrics() {
+    public ServingMetrics() {
         JvmMetrics.builder().register(registry);
         for (String mode : new String[] {"false", "true", "invalid"}) {
             requestDuration.initLabelValues(mode);

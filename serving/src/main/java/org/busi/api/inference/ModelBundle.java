@@ -11,18 +11,41 @@ import java.util.List;
 import java.util.Objects;
 import tools.jackson.databind.json.JsonMapper;
 
-/** A verified ONNX model, its manifest, and the optional path to heatmap metadata. */
-record ModelBundle(Manifest manifest, byte[] model, Path heatmapPath) {
-    static final List<String> CLASSES = List.of("normal", "benign", "malignant");
+/**
+ * Проверенный комплект файлов для инференса.
+ *
+ * @param manifest манифест модели
+ * @param model содержимое файла ONNX
+ * @param heatmapPath путь к метаданным тепловой карты, если они доступны
+ */
+public record ModelBundle(Manifest manifest, byte[] model, Path heatmapPath) {
+    public static final List<String> CLASSES = List.of("normal", "benign", "malignant");
 
-    /** Selects a version and locates its manifest and heatmap metadata within the installation. */
-    record Configuration(
+    /**
+     * Выбирает версию модели и задаёт пути к её манифесту и метаданным тепловой карты.
+     *
+     * @param version выбранная версия модели
+     * @param manifestPath путь к манифесту относительно конфигурации
+     * @param heatmapPath путь к метаданным тепловой карты относительно конфигурации
+     */
+    public record Configuration(
             @JsonProperty("model_version") String version,
             @JsonProperty("manifest_path") String manifestPath,
             @JsonProperty("heatmap_path") String heatmapPath) {}
 
-    /** Describes the model artifact, its checksum, and the inputs and outputs used at inference. */
-    record Manifest(
+    /**
+     * Описывает артефакт модели, контрольную сумму и контракт инференса.
+     *
+     * @param schemaVersion версия схемы манифеста
+     * @param model имя модели
+     * @param version версия модели
+     * @param path путь к файлу ONNX относительно манифеста
+     * @param sha256 контрольная сумма файла ONNX
+     * @param input имя входного тензора
+     * @param output имя выходного тензора
+     * @param preprocessing параметры подготовки снимка для модели
+     */
+    public record Manifest(
             @JsonProperty("schema_version") int schemaVersion,
             String model,
             @JsonProperty("model_version") String version,
@@ -32,15 +55,24 @@ record ModelBundle(Manifest manifest, byte[] model, Path heatmapPath) {
             @JsonProperty("output_name") String output,
             Preprocessing preprocessing) {}
 
-    /** Defines the expected image size, channel order, normalization, and class labels. */
-    record Preprocessing(
+    /**
+     * Задаёт размер снимка, порядок каналов, нормализацию и порядок классов.
+     *
+     * @param size высота и ширина входного снимка
+     * @param channels порядок цветовых каналов
+     * @param interpolation метод интерполяции при масштабировании
+     * @param mean средние значения каналов для нормализации
+     * @param std стандартные отклонения каналов для нормализации
+     * @param classes названия классов в порядке выходов модели
+     */
+    public record Preprocessing(
             List<Integer> size,
             String channels,
             String interpolation,
             float[] mean,
             float[] std,
             List<String> classes) {
-        void verify() {
+        public void verify() {
             if (!"RGB".equals(channels)
                     || !"bilinear".equals(interpolation)
                     || !CLASSES.equals(classes)
@@ -60,16 +92,16 @@ record ModelBundle(Manifest manifest, byte[] model, Path heatmapPath) {
             }
         }
 
-        int height() {
+        public int height() {
             return size.get(0);
         }
 
-        int width() {
+        public int width() {
             return size.get(1);
         }
     }
 
-    static ModelBundle read(JsonMapper mapper, ModelProperties properties) throws IOException {
+    public static ModelBundle read(JsonMapper mapper, ModelProperties properties) throws IOException {
         Path configPath = properties.configuration().toAbsolutePath();
         Configuration config = mapper.readValue(Files.readAllBytes(configPath), Configuration.class);
         Path manifestPath = resolve(configPath.getParent(), config.manifestPath());
@@ -94,7 +126,7 @@ record ModelBundle(Manifest manifest, byte[] model, Path heatmapPath) {
         return new ModelBundle(manifest, model, heatmapPath);
     }
 
-    static Path resolve(Path directory, String entry) {
+    public static Path resolve(Path directory, String entry) {
         if (entry == null || entry.isBlank() || entry.contains("\\") || entry.contains(":")) {
             throw new IllegalArgumentException("Model files must use relative paths");
         }
@@ -108,7 +140,7 @@ record ModelBundle(Manifest manifest, byte[] model, Path heatmapPath) {
         return resolved;
     }
 
-    static byte[] verifiedBytes(Path path, String expected) throws IOException {
+    public static byte[] verifiedBytes(Path path, String expected) throws IOException {
         byte[] bytes = Files.readAllBytes(path);
         try {
             String actual = HexFormat.of()

@@ -4,7 +4,7 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
 
-/** Entry point for the BUSI inference API and its Spring Boot configuration. */
+/** Точка входа сервиса инференса BUSI и его конфигурации Spring Boot. */
 @SpringBootApplication
 @ConfigurationPropertiesScan
 public class BusiApplication {

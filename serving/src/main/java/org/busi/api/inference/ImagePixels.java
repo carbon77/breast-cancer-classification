@@ -4,17 +4,17 @@ import java.awt.color.ColorSpace;
 import java.awt.image.BufferedImage;
 import java.awt.image.IndexColorModel;
 
-/** Converts decoded images to packed RGB and resamples pixels with Pillow-compatible kernels. */
-final class ImagePixels {
+/** Упаковывает пиксели декодированного изображения в RGB и масштабирует их фильтрами, совместимыми с Pillow. */
+public final class ImagePixels {
     private static final int PRECISION = 22;
     private static final int HALF = 1 << (PRECISION - 1);
 
-    /** Fixed-point filter weights and the first source sample for one destination pixel. */
+    /** Веса фильтра с фиксированной точкой и индекс первого исходного отсчёта для выходного пикселя. */
     private record Kernel(int start, int[] weights) {}
 
     private ImagePixels() {}
 
-    static int[] rgb(BufferedImage image) {
+    public static int[] rgb(BufferedImage image) {
         int width = image.getWidth();
         int height = image.getHeight();
         var raster = image.getRaster();
@@ -34,11 +34,11 @@ final class ImagePixels {
         return image.getRGB(0, 0, width, height, null, 0, width);
     }
 
-    static int[] bilinear(int[] pixels, int width, int height, int targetWidth, int targetHeight) {
+    public static int[] bilinear(int[] pixels, int width, int height, int targetWidth, int targetHeight) {
         return resize(pixels, width, height, targetWidth, targetHeight, width, height, false);
     }
 
-    static int[] bicubic(int[] pixels, int width, int height, int targetWidth, int targetHeight) {
+    public static int[] bicubic(int[] pixels, int width, int height, int targetWidth, int targetHeight) {
         // Pillow's thumbnail first averages integer blocks for reductions of at least fourfold.
         int factorX = Math.max(1, width / targetWidth / 2);
         int factorY = Math.max(1, height / targetHeight / 2);
