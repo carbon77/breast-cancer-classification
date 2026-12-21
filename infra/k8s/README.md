@@ -19,7 +19,7 @@ kubectl --context minikube -n busi-serving rollout status deployment/frontend --
 
 ## Восстановление Argo CD
 
-Сначала запустите приложение [из Docker Hub](#запуск-из-docker-hub), чтобы создать Secret `busi-registry`. Затем установите Argo CD v3.6.7 и зарегистрируйте приложение.
+Сначала запустите сервисы [из Docker Hub](#запуск-из-docker-hub), чтобы создать общий ConfigMap и Secret `busi-registry`. Затем установите Argo CD v3.6.7 и зарегистрируйте приложения.
 
 ```sh
 kubectl --context minikube apply --server-side -k infra/k8s/argocd
@@ -30,9 +30,9 @@ kubectl --context minikube -n argocd rollout status statefulset/argocd-applicati
 kubectl --context minikube -n argocd port-forward service/argocd-server 8080:443
 ```
 
-Откройте [Argo CD](https://localhost:8080) и войдите как `admin`. Начальный пароль хранится в Secret `argocd-initial-admin-secret`. В приложении `busi-serving` выполните **Sync** и проверьте статусы `Synced` и `Healthy`. Дальше синхронизация запускается вручную. [Документация по первому входу](https://argo-cd.readthedocs.io/en/release-3.6/getting_started/#4-log-in-using-the-cli)
+Откройте [Argo CD](https://localhost:8080) и войдите как `admin`. Начальный пароль хранится в Secret `argocd-initial-admin-secret`. Выполните **Sync** отдельно для `fastapi` и `streamlit` и проверьте, что оба приложения показаны как `Synced` и `Healthy`. [Документация по первому входу](https://argo-cd.readthedocs.io/en/release-3.6/getting_started/#4-log-in-using-the-cli)
 
-Argo CD читает `infra/k8s/docker-hub` из ветки `add-k8s`. Манифесты ссылаются только на имя Secret, который создаётся из локального файла. После слияния PR смените `spec.source.targetRevision` в `application.yaml` на `master`.
+Argo CD читает `infra/k8s/docker-hub/api` для `fastapi` и `infra/k8s/docker-hub/frontend` для `streamlit`. Каждое приложение управляет своим Deployment и Service. Namespace, ConfigMap и Secret создаются при применении `infra/k8s/registry`. После слияния PR укажите `master` в `spec.source.targetRevision` обоих приложений.
 
 ## Запуск с локальными образами
 

@@ -9,12 +9,7 @@ spec:
   destinations:
     - namespace: busi-serving
       server: https://kubernetes.default.svc
-  clusterResourceWhitelist:
-    - group: ""
-      kind: Namespace
   namespaceResourceWhitelist:
-    - group: ""
-      kind: ConfigMap
     - group: ""
       kind: Service
     - group: apps
@@ -23,14 +18,29 @@ spec:
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: busi-serving
+  name: fastapi
   namespace: argocd
 spec:
   project: busi-serving
   source:
     repoURL: https://github.com/carbon77/breast-cancer-classification.git
     targetRevision: add-k8s
-    path: infra/k8s/docker-hub
+    path: infra/k8s/docker-hub/api
+  destination:
+    namespace: busi-serving
+    server: https://kubernetes.default.svc
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: streamlit
+  namespace: argocd
+spec:
+  project: busi-serving
+  source:
+    repoURL: https://github.com/carbon77/breast-cancer-classification.git
+    targetRevision: add-k8s
+    path: infra/k8s/docker-hub/frontend
   destination:
     namespace: busi-serving
     server: https://kubernetes.default.svc

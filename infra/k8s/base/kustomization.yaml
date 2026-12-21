@@ -4,5 +4,5 @@ namespace: busi-serving
 resources:
   - namespace.yaml
   - configmap.yaml
-  - api.yaml
-  - frontend.yaml
+  - api
+  - frontend
