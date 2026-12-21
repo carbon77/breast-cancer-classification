@@ -4,10 +4,12 @@ import java.awt.color.ColorSpace;
 import java.awt.image.BufferedImage;
 import java.awt.image.IndexColorModel;
 
+/** Converts decoded images to packed RGB and resamples pixels with Pillow-compatible kernels. */
 final class ImagePixels {
     private static final int PRECISION = 22;
     private static final int HALF = 1 << (PRECISION - 1);
 
+    /** Fixed-point filter weights and the first source sample for one destination pixel. */
     private record Kernel(int start, int[] weights) {}
 
     private ImagePixels() {}

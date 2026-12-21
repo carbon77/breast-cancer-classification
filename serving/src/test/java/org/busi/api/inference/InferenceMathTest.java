@@ -7,6 +7,7 @@ import java.awt.image.BufferedImage;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
+/** Verifies preprocessing, softmax, and Grad-CAM on deterministic inputs. */
 class InferenceMathTest {
     @Test
     void normalizesRawGrayscaleSamplesInRgbChannelOrder() {

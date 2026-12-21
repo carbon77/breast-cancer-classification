@@ -12,6 +12,7 @@ import javax.imageio.ImageReader;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import org.springframework.web.multipart.MultipartFile;
 
+/** Checks file size, image dimensions, and PNG checksums before decoding an upload. */
 final class PngImages {
     static final int MAX_FILE_BYTES = 10 * 1024 * 1024;
     static final int MAX_REQUEST_BYTES = 11 * 1024 * 1024;

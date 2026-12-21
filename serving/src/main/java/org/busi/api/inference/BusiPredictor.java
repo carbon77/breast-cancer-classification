@@ -21,6 +21,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
+/** Owns the warmed ONNX sessions and runs CPU inference for uploaded images. */
 @Component
 public final class BusiPredictor implements AutoCloseable {
     private static final Logger LOG = LoggerFactory.getLogger(BusiPredictor.class);
@@ -154,6 +155,7 @@ public final class BusiPredictor implements AutoCloseable {
         }
     }
 
+    /** Stores the winning class and the normalized probabilities in model class order. */
     record Scores(int index, String label, Map<String, Double> probabilities) {}
 
     static Scores scores(float[][] logits) {

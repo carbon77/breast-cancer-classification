@@ -11,14 +11,17 @@ import java.util.List;
 import java.util.Objects;
 import tools.jackson.databind.json.JsonMapper;
 
+/** A verified ONNX model, its manifest, and the optional path to heatmap metadata. */
 record ModelBundle(Manifest manifest, byte[] model, Path heatmapPath) {
     static final List<String> CLASSES = List.of("normal", "benign", "malignant");
 
+    /** Selects a version and locates its manifest and heatmap metadata within the installation. */
     record Configuration(
             @JsonProperty("model_version") String version,
             @JsonProperty("manifest_path") String manifestPath,
             @JsonProperty("heatmap_path") String heatmapPath) {}
 
+    /** Describes the model artifact, its checksum, and the inputs and outputs used at inference. */
     record Manifest(
             @JsonProperty("schema_version") int schemaVersion,
             String model,
@@ -29,6 +32,7 @@ record ModelBundle(Manifest manifest, byte[] model, Path heatmapPath) {
             @JsonProperty("output_name") String output,
             Preprocessing preprocessing) {}
 
+    /** Defines the expected image size, channel order, normalization, and class labels. */
     record Preprocessing(
             List<Integer> size,
             String channels,

@@ -35,6 +35,7 @@ import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 
+/** Exposes readiness, model metadata, inference, and metrics over HTTP. */
 @RestController
 @OpenAPIDefinition(
         info =
@@ -114,12 +115,14 @@ final class PredictionController {
         }
     }
 
+    /** Wraps unexpected failures while processing a prediction request. */
     private static final class PredictionFailed extends RuntimeException {
         private PredictionFailed(Exception cause) {
             super(cause);
         }
     }
 
+    /** Converts serving and multipart failures to the API's error responses. */
     @RestControllerAdvice
     static class Errors {
         private static final Logger LOG = LoggerFactory.getLogger(Errors.class);

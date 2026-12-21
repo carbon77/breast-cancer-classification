@@ -1,5 +1,6 @@
 package org.busi.api.web;
 
+/** Carries an HTTP status and the detail to return for a request error. */
 final class ApiException extends RuntimeException {
     private final int status;
     private final Object detail;

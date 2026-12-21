@@ -18,11 +18,13 @@ import javax.imageio.ImageIO;
 import org.busi.api.dto.ApiResponses;
 import tools.jackson.databind.json.JsonMapper;
 
+/** Uses an auxiliary ONNX session to render Grad-CAM or attention rollout as a PNG overlay. */
 final class HeatmapModel implements AutoCloseable {
     private static final int MAX_OVERLAY_SIDE = 1024;
     private static final int VIT_HEADS = 3;
     private static final int VIT_LAYERS = 12;
 
+    /** Links the auxiliary graph to the source model and describes how to interpret its outputs. */
     record Metadata(
             @JsonProperty("schema_version") int schemaVersion,
             @JsonProperty("source_sha256") String sourceSha256,

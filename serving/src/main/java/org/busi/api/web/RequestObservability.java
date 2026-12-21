@@ -24,6 +24,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.servlet.HandlerMapping;
 import tools.jackson.databind.json.JsonMapper;
 
+/** Assigns request IDs, records prediction metrics and traces, and writes structured HTTP request logs. */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 10)
 final class RequestObservability extends OncePerRequestFilter {
