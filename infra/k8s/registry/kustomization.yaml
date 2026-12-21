@@ -10,3 +10,7 @@ secretGenerator:
       - .dockerconfigjson=.env.registry
     options:
       disableNameSuffixHash: true
+      annotations:
+        argocd.argoproj.io/tracking-id: fastapi:/Secret:busi-serving/busi-registry
+        argocd.argoproj.io/compare-options: IgnoreExtraneous
+        argocd.argoproj.io/sync-options: Prune=false,Delete=false

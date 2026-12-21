@@ -32,7 +32,9 @@ kubectl --context minikube -n argocd port-forward service/argocd-server 8080:443
 
 Откройте [Argo CD](https://localhost:8080) и войдите как `admin`. Начальный пароль хранится в Secret `argocd-initial-admin-secret`. Выполните **Sync** отдельно для `fastapi` и `streamlit` и проверьте, что оба приложения показаны как `Synced` и `Healthy`. [Документация по первому входу](https://argo-cd.readthedocs.io/en/release-3.6/getting_started/#4-log-in-using-the-cli)
 
-Argo CD читает `infra/k8s/docker-hub/api` для `fastapi` и `infra/k8s/docker-hub/frontend` для `streamlit`. Каждое приложение управляет своим Deployment и Service. Общий ConfigMap `busi-serving-config` управляется через `fastapi`, и оба сервиса используют его. Namespace и Secret создаются при применении `infra/k8s/registry`. После слияния PR укажите `master` в `spec.source.targetRevision` обоих приложений.
+Argo CD читает `infra/k8s/docker-hub/api` для `fastapi` и `infra/k8s/docker-hub/frontend` для `streamlit`. В каждом приложении видны Deployment, Service и ReplicaSet, созданные Deployment. Через `fastapi` также синхронизируются общий Namespace `busi-serving` и ConfigMap `busi-serving-config`.
+
+Secret `busi-registry` создаётся из локального файла через `infra/k8s/registry` и отображается в `fastapi` как внешний ресурс. После слияния PR укажите `master` в `spec.source.targetRevision` обоих приложений.
 
 ## Запуск с локальными образами
 
