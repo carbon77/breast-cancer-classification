@@ -1,4 +1,4 @@
-package org.busi.api;
+package org.busi.api.web;
 
 import io.opentelemetry.api.trace.Span;
 import jakarta.servlet.FilterChain;
@@ -12,6 +12,9 @@ import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import org.busi.api.dto.ApiResponses;
+import org.busi.api.observability.ApiTracing;
+import org.busi.api.observability.ServingMetrics;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.Ordered;
@@ -47,7 +50,7 @@ final class RequestObservability extends OncePerRequestFilter {
         boolean prediction = "POST".equals(request.getMethod())
                 && request.getRequestURI().equals(request.getContextPath() + PredictionController.PREDICT_PATH);
         String mode = prediction ? heatmapMode(request.getQueryString()) : null;
-        Span span = prediction ? tracing.request(request, mode) : Span.getInvalid();
+        Span span = prediction ? tracing.request(request, PredictionController.PREDICT_PATH, mode) : Span.getInvalid();
         if (prediction) {
             request.setAttribute(MODE_ATTRIBUTE, mode);
         }

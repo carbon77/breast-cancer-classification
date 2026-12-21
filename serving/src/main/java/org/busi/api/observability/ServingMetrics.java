@@ -1,4 +1,4 @@
-package org.busi.api;
+package org.busi.api.observability;
 
 import io.prometheus.metrics.core.metrics.Counter;
 import io.prometheus.metrics.core.metrics.Histogram;
@@ -8,10 +8,11 @@ import io.prometheus.metrics.instrumentation.jvm.JvmMetrics;
 import io.prometheus.metrics.model.registry.PrometheusRegistry;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.util.List;
 import org.springframework.stereotype.Component;
 
 @Component
-final class ServingMetrics {
+public final class ServingMetrics {
     private static final double[] LATENCY = {0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10, 20, 40, 60};
     private static final double[] SCORES = {0.35, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 0.99, 1};
     private static final double[] DIMENSIONS = {128, 256, 384, 512, 768, 1024, 1536, 2048, 4096, 8192};
@@ -61,7 +62,6 @@ final class ServingMetrics {
                 requests.initLabelValues(status, mode);
             }
         }
-        ModelBundle.CLASSES.forEach(predictions::initLabelValues);
     }
 
     private Histogram histogram(String name, String help, double[] buckets, String... labels) {
@@ -74,34 +74,35 @@ final class ServingMetrics {
                 .register(registry);
     }
 
-    void modelLoaded(String version) {
+    public void modelLoaded(String version, List<String> classes) {
         model.addLabelValues(version);
+        classes.forEach(predictions::initLabelValues);
     }
 
-    void observeRequest(int status, String mode, double seconds) {
+    public void observeRequest(int status, String mode, double seconds) {
         requests.labelValues(Integer.toString(status), mode).inc();
         requestDuration.labelValues(mode).observe(seconds);
     }
 
-    void observeImage(int width, int height) {
+    public void observeImage(int width, int height) {
         imageSize.labelValues("width").observe(width);
         imageSize.labelValues("height").observe(height);
     }
 
-    void observeInference(double seconds) {
+    public void observeInference(double seconds) {
         inference.observe(seconds);
     }
 
-    void observePrediction(String label, double score) {
+    public void observePrediction(String label, double score) {
         predictions.labelValues(label).inc();
         scores.observe(score);
     }
 
-    void observeHeatmap() {
+    public void observeHeatmap() {
         heatmaps.inc();
     }
 
-    byte[] scrape() throws IOException {
+    public byte[] scrape() throws IOException {
         var buffer = new ByteArrayOutputStream();
         writer.write(buffer, registry.scrape());
         return buffer.toByteArray();

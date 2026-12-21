@@ -1,4 +1,4 @@
-package org.busi.api;
+package org.busi.api.inference;
 
 import ai.onnxruntime.OnnxTensor;
 import ai.onnxruntime.OrtEnvironment;
@@ -13,13 +13,16 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import org.busi.api.dto.ApiResponses;
+import org.busi.api.observability.ApiTracing;
+import org.busi.api.observability.ServingMetrics;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
 @Component
-final class BusiPredictor implements AutoCloseable {
+public final class BusiPredictor implements AutoCloseable {
     private static final Logger LOG = LoggerFactory.getLogger(BusiPredictor.class);
     private static final Set<String> HEATMAP_MODELS = Set.of("baseline", "resnet18", "vit_tiny");
     private final OrtEnvironment environment = OrtEnvironment.getEnvironment();
@@ -52,7 +55,7 @@ final class BusiPredictor implements AutoCloseable {
             }
             throw error;
         }
-        metrics.modelLoaded(manifest.version());
+        metrics.modelLoaded(manifest.version(), ModelBundle.CLASSES);
     }
 
     private HeatmapModel warmHeatmap(JsonMapper mapper, ModelBundle bundle, OnnxTensor warmup) {
@@ -81,11 +84,11 @@ final class BusiPredictor implements AutoCloseable {
         }
     }
 
-    ApiResponses.ModelInfo info() {
+    public ApiResponses.ModelInfo info() {
         return new ApiResponses.ModelInfo(manifest.model(), manifest.version(), ModelBundle.CLASSES, heatmap != null);
     }
 
-    ApiResponses.Prediction predict(BufferedImage image, boolean includeHeatmap) throws OrtException {
+    public ApiResponses.Prediction predict(BufferedImage image, boolean includeHeatmap) throws OrtException {
         long start = System.nanoTime();
         float[] input = tracing.step(
                 "model.preprocess", "preprocessing_failed", () -> preprocess(image, manifest.preprocessing()));
@@ -125,8 +128,8 @@ final class BusiPredictor implements AutoCloseable {
     }
 
     static float[] preprocess(BufferedImage image, ModelBundle.Preprocessing config) {
-        int[] pixels = ImageResize.bilinear(
-                PngImages.rgb(image), image.getWidth(), image.getHeight(), config.width(), config.height());
+        int[] pixels = ImagePixels.bilinear(
+                ImagePixels.rgb(image), image.getWidth(), image.getHeight(), config.width(), config.height());
         float[] tensor = new float[Math.multiplyExact(3, pixels.length)];
         for (int channel = 0; channel < 3; channel++) {
             int offset = channel * pixels.length;

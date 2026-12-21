@@ -1,4 +1,4 @@
-package org.busi.api;
+package org.busi.api.inference;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.io.IOException;

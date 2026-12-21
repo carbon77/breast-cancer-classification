@@ -1,8 +1,6 @@
-package org.busi.api;
+package org.busi.api.web;
 
-import java.awt.color.ColorSpace;
 import java.awt.image.BufferedImage;
-import java.awt.image.IndexColorModel;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.BufferUnderflowException;
@@ -82,25 +80,5 @@ final class PngImages {
             }
         }
         throw new ApiException(400, INVALID_IMAGE);
-    }
-
-    static int[] rgb(BufferedImage image) {
-        int width = image.getWidth();
-        int height = image.getHeight();
-        var raster = image.getRaster();
-        var colors = image.getColorModel();
-        if (colors instanceof IndexColorModel) {
-            return image.getRGB(0, 0, width, height, null, 0, width);
-        }
-        if (colors.getColorSpace().getType() == ColorSpace.TYPE_GRAY) {
-            int[] rgb = raster.getSamples(0, 0, width, height, 0, (int[]) null);
-            int depth = raster.getSampleModel().getSampleSize(0);
-            for (int i = 0; i < rgb.length; i++) {
-                int gray = depth < 8 ? rgb[i] * 255 / ((1 << depth) - 1) : Math.min(rgb[i], 255);
-                rgb[i] = gray * 0x010101;
-            }
-            return rgb;
-        }
-        return image.getRGB(0, 0, width, height, null, 0, width);
     }
 }

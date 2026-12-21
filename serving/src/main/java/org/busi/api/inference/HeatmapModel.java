@@ -1,4 +1,4 @@
-package org.busi.api;
+package org.busi.api.inference;
 
 import ai.onnxruntime.OnnxTensor;
 import ai.onnxruntime.OrtEnvironment;
@@ -15,6 +15,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import javax.imageio.ImageIO;
+import org.busi.api.dto.ApiResponses;
 import tools.jackson.databind.json.JsonMapper;
 
 final class HeatmapModel implements AutoCloseable {
@@ -197,8 +198,8 @@ final class HeatmapModel implements AutoCloseable {
                             ? lower
                             : upper;
         }
-        int[] preview = ImageResize.bicubic(PngImages.rgb(image), width, height, previewWidth, previewHeight);
-        int[] mask = ImageResize.bilinear(opacity, maskWidth, maskHeight, previewWidth, previewHeight);
+        int[] preview = ImagePixels.bicubic(ImagePixels.rgb(image), width, height, previewWidth, previewHeight);
+        int[] mask = ImagePixels.bilinear(opacity, maskWidth, maskHeight, previewWidth, previewHeight);
         for (int i = 0; i < preview.length; i++) {
             int alpha = mask[i] & 255;
             int rgb = preview[i];

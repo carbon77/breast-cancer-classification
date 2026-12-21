@@ -1,4 +1,4 @@
-package org.busi.api;
+package org.busi.api.web;
 
 final class ApiException extends RuntimeException {
     private final int status;

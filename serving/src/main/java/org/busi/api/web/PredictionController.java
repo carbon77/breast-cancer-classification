@@ -1,4 +1,4 @@
-package org.busi.api;
+package org.busi.api.web;
 
 import ai.onnxruntime.OrtException;
 import io.swagger.v3.oas.annotations.Hidden;
@@ -15,6 +15,10 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
+import org.busi.api.dto.ApiResponses;
+import org.busi.api.inference.BusiPredictor;
+import org.busi.api.observability.ApiTracing;
+import org.busi.api.observability.ServingMetrics;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;

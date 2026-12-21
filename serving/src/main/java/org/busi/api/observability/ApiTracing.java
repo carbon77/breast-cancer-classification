@@ -1,4 +1,4 @@
-package org.busi.api;
+package org.busi.api.observability;
 
 import io.opentelemetry.api.OpenTelemetry;
 import io.opentelemetry.api.trace.Span;
@@ -19,7 +19,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 @Component
-final class ApiTracing implements AutoCloseable {
+public final class ApiTracing implements AutoCloseable {
     private static final TextMapGetter<HttpServletRequest> HEADERS = new TextMapGetter<>() {
         @Override
         public Iterable<String> keys(HttpServletRequest request) {
@@ -33,7 +33,7 @@ final class ApiTracing implements AutoCloseable {
     };
 
     @FunctionalInterface
-    interface Operation<T, E extends Exception> {
+    public interface Operation<T, E extends Exception> {
         T run() throws E;
     }
 
@@ -59,21 +59,22 @@ final class ApiTracing implements AutoCloseable {
         }
     }
 
-    Span request(HttpServletRequest request, String mode) {
+    public Span request(HttpServletRequest request, String route, String mode) {
         if (provider == null) {
             return Span.getInvalid();
         }
         Context parent = W3CTraceContextPropagator.getInstance().extract(Context.root(), request, HEADERS);
-        return tracer.spanBuilder("POST " + PredictionController.PREDICT_PATH)
+        String method = request.getMethod();
+        return tracer.spanBuilder(method + " " + route)
                 .setParent(parent)
                 .setSpanKind(SpanKind.SERVER)
-                .setAttribute("http.request.method", "POST")
-                .setAttribute("http.route", PredictionController.PREDICT_PATH)
+                .setAttribute("http.request.method", method)
+                .setAttribute("http.route", route)
                 .setAttribute("busi.heatmap.mode", mode)
                 .startSpan();
     }
 
-    static void httpStatus(Span span, int status) {
+    public static void httpStatus(Span span, int status) {
         span.setAttribute("http.response.status_code", status);
         if (status >= 400) {
             span.setAttribute(
@@ -91,7 +92,7 @@ final class ApiTracing implements AutoCloseable {
         }
     }
 
-    <T, E extends Exception> T step(String name, String errorType, Operation<T, E> operation) throws E {
+    public <T, E extends Exception> T step(String name, String errorType, Operation<T, E> operation) throws E {
         if (!Span.current().isRecording()) {
             return operation.run();
         }
