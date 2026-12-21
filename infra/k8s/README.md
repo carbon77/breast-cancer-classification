@@ -6,7 +6,7 @@
 
 Для запуска образы FastAPI и Streamlit должны быть опубликованы в Docker Hub. Манифесты ссылаются на образы из приватного репозитория [mogh03/busi-serving](https://hub.docker.com/r/mogh03/busi-serving) по digest.
 
-Для доступа к приватному репозиторию нужен локальный файл `infra/k8s/registry/.env.registry` с Docker config JSON и токеном на чтение. Kustomize создаёт из него Secret для обоих Deployment.
+Для доступа к приватному репозиторию нужен локальный файл `infra/k8s/registry/.env.registry` с Docker config JSON и токеном на чтение. Kustomize создаёт из него Secret `busi-registry` для обоих Deployment.
 
 ```sh
 minikube start -p minikube
@@ -16,6 +16,23 @@ kubectl --context minikube -n busi-serving rollout status deployment/frontend --
 ```
 
 При пересоздании Minikube повторите эти команды. Если срок токена истёк, обновите локальный `.env.registry` перед применением манифестов.
+
+## Восстановление Argo CD
+
+Сначала запустите приложение [из Docker Hub](#запуск-из-docker-hub), чтобы создать Secret `busi-registry`. Затем установите Argo CD v3.6.7 и зарегистрируйте приложение.
+
+```sh
+kubectl --context minikube apply --server-side -k infra/k8s/argocd
+kubectl --context minikube wait --for=condition=Established crd/applications.argoproj.io crd/appprojects.argoproj.io --timeout=90s
+kubectl --context minikube apply --server-side -f infra/k8s/argocd/application.yaml
+kubectl --context minikube -n argocd wait --for=condition=Available deployment --all --timeout=300s
+kubectl --context minikube -n argocd rollout status statefulset/argocd-application-controller --timeout=300s
+kubectl --context minikube -n argocd port-forward service/argocd-server 8080:443
+```
+
+Откройте [Argo CD](https://localhost:8080) и войдите как `admin`. Начальный пароль хранится в Secret `argocd-initial-admin-secret`. В приложении `busi-serving` выполните **Sync** и проверьте статусы `Synced` и `Healthy`. Дальше синхронизация запускается вручную. [Документация по первому входу](https://argo-cd.readthedocs.io/en/release-3.6/getting_started/#4-log-in-using-the-cli)
+
+Argo CD читает `infra/k8s/docker-hub` из ветки `add-k8s`. Манифесты ссылаются только на имя Secret, который создаётся из локального файла. После слияния PR смените `spec.source.targetRevision` в `application.yaml` на `master`.
 
 ## Запуск с локальными образами
 
