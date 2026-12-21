@@ -22,9 +22,13 @@ make test
 | `make up` или `make up STACK=serving` | FastAPI и Streamlit |
 | `make up STACK=mlflow` | MLflow и PostgreSQL |
 | `make up STACK=observability` | FastAPI, Streamlit и мониторинг |
-| `make up STACK=all` | Все сервисы из `compose.all.yaml` |
+| `make up STACK=all` | Все сервисы из `infra/compose.all.yaml` |
 
 Для остановки используйте `make down` с тем же значением `STACK`. Для `all` подготовьте модель и задайте `MLFLOW_POSTGRES_PASSWORD` в `.env`. Перед запуском `all` остановите ранее запущенные стеки, чтобы освободить общие порты. Проект `busi-all` использует собственные тома Docker. См. инструкции по [подготовке модели](serving/README.md#запуск-через-docker-compose) и [настройке MLflow](docs/colab-kaggle.md#локальный-просмотр-batch-экспериментов).
+
+## Запуск в Kubernetes
+
+Для запуска FastAPI и Streamlit в локальном Minikube используйте [инструкцию по развёртыванию](infra/k8s/README.md).
 
 ## Окружение разработчика
 
@@ -45,6 +49,7 @@ uv run --locked pre-commit install
 | [data/busi.dvc](data/busi.dvc) | DVC-указатель на исходный датасет |
 | [serving/](serving/README.md) | API инференса |
 | [frontend/](frontend/README.md) | Интерфейс загрузки УЗИ и просмотра результата |
+| [infra/](infra/) | Docker, Compose, Kubernetes и конфигурация мониторинга |
 | [configs/](configs/README.md) | Параметры экспериментов и сервиса |
 | [notebooks/](notebooks/) | Исследовательский анализ данных, обучение и оценка моделей |
 | [tests/](tests/) | Тесты и проверки входов и DVC |

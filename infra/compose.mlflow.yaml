@@ -14,7 +14,7 @@ services:
       retries: 12
 
   mlflow:
-    build: ./docker/mlflow
+    build: ./infra/docker/mlflow
     depends_on:
       postgres:
         condition: service_healthy

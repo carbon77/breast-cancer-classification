@@ -1,0 +1,47 @@
+# FastAPI и Streamlit в Minikube
+
+Команды выполняются из корня репозитория. Понадобятся Minikube и `kubectl`. В примерах профиль и контекст называются `minikube`. Для другого профиля замените это имя в параметрах `-p` и `--context`.
+
+## Запуск из Docker Hub
+
+Для запуска образы FastAPI и Streamlit должны быть опубликованы в Docker Hub. Манифесты ссылаются на образы из приватного репозитория [mogh03/busi-serving](https://hub.docker.com/r/mogh03/busi-serving) по digest.
+
+Для доступа к приватному репозиторию нужен локальный файл `infra/k8s/registry/.env.registry` с Docker config JSON и токеном на чтение. Kustomize создаёт из него Secret для обоих Deployment.
+
+```sh
+minikube start -p minikube
+kubectl --context minikube apply --server-side -k infra/k8s/registry
+kubectl --context minikube -n busi-serving rollout status deployment/api --timeout=300s
+kubectl --context minikube -n busi-serving rollout status deployment/frontend --timeout=300s
+```
+
+При пересоздании Minikube повторите эти команды. Если срок токена истёк, обновите локальный `.env.registry` перед применением манифестов.
+
+## Запуск с локальными образами
+
+Для локальной сборки понадобится Docker с BuildKit.
+
+Подготовьте модель командой `make prepare-model` или установите локальный ZIP по [инструкции для API](../../serving/README.md#ручная-установка-zip). Если нужная версия уже установлена в `artifacts/local-inference/serving/`, используйте её. FastAPI загружает конфигурацию, манифест и ONNX из образа при запуске.
+
+```sh
+minikube start -p minikube
+docker build --target kubernetes --build-context serving-model=artifacts/local-inference/serving -f infra/docker/serving/Dockerfile -t busi-api:local .
+docker build -f infra/docker/frontend/Dockerfile -t busi-frontend:local .
+minikube -p minikube image load --overwrite busi-api:local
+minikube -p minikube image load --overwrite busi-frontend:local
+kubectl --context minikube apply -k infra/k8s
+kubectl --context minikube -n busi-serving rollout status deployment/api --timeout=120s
+kubectl --context minikube -n busi-serving rollout status deployment/frontend --timeout=120s
+```
+
+После пересборки с тегом `:local` повторно загрузите обновлённый образ и перезапустите соответствующий Deployment. Например, для новой модели выполните `kubectl --context minikube -n busi-serving rollout restart deployment/api`.
+
+## Проверка
+
+Запустите проброс порта и откройте [Streamlit](http://127.0.0.1:8501). Загрузите тестовый PNG и проверьте, что интерфейс показывает результат и версию модели.
+
+```sh
+kubectl --context minikube -n busi-serving port-forward service/frontend 8501:8501
+```
+
+Проверка Streamlit доступна по адресу `http://127.0.0.1:8501/_stcore/health`. Для прямой проверки API запустите в отдельном терминале `kubectl --context minikube -n busi-serving port-forward service/api 8000:8000`. Используйте `/health` и `/model-info`.

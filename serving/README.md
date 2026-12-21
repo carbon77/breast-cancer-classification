@@ -110,7 +110,7 @@ uv run --locked python -m serving.prepare_model /path/to/new-export.zip
 Если при запуске заданы `MODEL_PATH` и `MODEL_VERSION`, обновите их для новой версии или уберите переопределения. Для Compose пересоздайте экземпляр API и выполните проверку. При локальном запуске перезапустите Uvicorn с обновлённым окружением.
 
 ```bash
-docker compose -p busi-serving -f compose.serving.yaml up -d --force-recreate --wait api
+docker compose --project-directory . -p busi-serving -f infra/compose.serving.yaml up -d --force-recreate --wait api
 curl --fail http://127.0.0.1:8000/health
 curl --fail http://127.0.0.1:8000/model-info
 curl --fail-with-body -F 'file=@scan.png;type=image/png' http://127.0.0.1:8000/api/v1/predict

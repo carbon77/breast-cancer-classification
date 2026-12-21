@@ -1,5 +1,5 @@
 FROM ghcr.io/astral-sh/uv:0.11.15 AS uv
-FROM python:3.11-slim
+FROM python:3.11-slim AS runtime
 
 COPY --from=uv /uv /usr/local/bin/uv
 WORKDIR /app
@@ -11,3 +11,10 @@ COPY busi/ busi/
 
 EXPOSE 8000
 CMD ["uvicorn", "serving.app:app", "--host", "0.0.0.0", "--no-access-log"]
+
+FROM runtime AS kubernetes
+COPY --from=serving-model . ./artifacts/local-inference/serving/
+RUN test -s artifacts/local-inference/serving/config.json
+
+# The default build uses the runtime image with a bind-mounted model.
+FROM runtime AS compose

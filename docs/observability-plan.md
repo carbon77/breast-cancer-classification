@@ -16,7 +16,7 @@ Macro-F1 и Recall `malignant` остаются в отчётах MLflow по р
 
 ## Что поднять через Docker Compose
 
-Стек `observability` объединяет `compose.observability.yaml` и `compose.serving.yaml`, чтобы Prometheus мог обращаться к API и Streamlit в сети Compose. Стек `all` дополнительно запускает MLflow и PostgreSQL.
+Стек `observability` объединяет `infra/compose.observability.yaml` и `infra/compose.serving.yaml`, чтобы Prometheus мог обращаться к API и Streamlit в сети Compose. Стек `all` дополнительно запускает MLflow и PostgreSQL.
 
 | Сервис | Роль |
 | --- | --- |
@@ -40,7 +40,7 @@ Macro-F1 и Recall `malignant` остаются в отчётах MLflow по р
 Подготовьте артефакт модели по [инструкции запуска API](../serving/README.md#запуск-через-docker-compose). Для проверки используйте открытые снимки BUSI. Выполните команды из корня проекта.
 
 ```powershell
-docker compose -p busi-serving -f compose.serving.yaml -f compose.observability.yaml config --quiet
+docker compose --project-directory . -p busi-serving -f infra/compose.serving.yaml -f infra/compose.observability.yaml config --quiet
 make up STACK=observability
 ```
 
@@ -63,26 +63,26 @@ make up STACK=observability
 - Для поиска конкретного запроса выполните команду ниже. Найдите строку с нужным `request_id`, скопируйте `trace_id`, выберите в Explore режим **Trace ID**, вставьте идентификатор и выполните запрос.
 
   ```powershell
-  docker compose -p busi-serving -f compose.serving.yaml -f compose.observability.yaml logs --tail=50 frontend api
+  docker compose --project-directory . -p busi-serving -f infra/compose.serving.yaml -f infra/compose.observability.yaml logs --tail=50 frontend api
   ```
 
-Для стека `all` используйте `docker compose -f compose.all.yaml logs --tail=50 frontend api`. Вызов из Streamlit содержит клиентский спан `busi-frontend`, серверный спан `busi-api` и дочерние этапы обработки PNG и инференса. Последующий запрос тепловой карты создаёт отдельную трассу. В логах каждого вызова Streamlit и API совпадают `trace_id` и `request_id`. [Режимы запросов в Explore](https://grafana.com/docs/grafana/latest/datasources/tempo/query-editor/)
+Для стека `all` используйте `docker compose --project-directory . -f infra/compose.all.yaml logs --tail=50 frontend api`. Вызов из Streamlit содержит клиентский спан `busi-frontend`, серверный спан `busi-api` и дочерние этапы обработки PNG и инференса. Последующий запрос тепловой карты создаёт отдельную трассу. В логах каждого вызова Streamlit и API совпадают `trace_id` и `request_id`. [Режимы запросов в Explore](https://grafana.com/docs/grafana/latest/datasources/tempo/query-editor/)
 
 Страница **Drilldown → Traces** строит графики запросами TraceQL Metrics. Для них Tempo запускает генератор с процессором `local-blocks`. Если стек уже работал до добавления этой настройки, перезапустите Tempo и отправьте новый запрос на классификацию.
 
 ```powershell
-docker compose -p busi-serving -f compose.serving.yaml -f compose.observability.yaml restart tempo
+docker compose --project-directory . -p busi-serving -f infra/compose.serving.yaml -f infra/compose.observability.yaml restart tempo
 ```
 
-Для стека `all` выполните `docker compose -f compose.all.yaml restart tempo`.
+Для стека `all` выполните `docker compose --project-directory . -f infra/compose.all.yaml restart tempo`.
 
 ### Проверка метрик и алертов
 
 Проверка правил из корня проекта в PowerShell.
 
 ```powershell
-docker compose -p busi-serving -f compose.serving.yaml -f compose.observability.yaml exec -T prometheus promtool check config /etc/prometheus/prometheus.yml
-docker run --rm --mount "type=bind,source=$($PWD.Path)/observability/prometheus,target=/config,readonly" --workdir /config --entrypoint /bin/promtool prom/prometheus:v3.17.0 test rules alerts.test.yml
+docker compose --project-directory . -p busi-serving -f infra/compose.serving.yaml -f infra/compose.observability.yaml exec -T prometheus promtool check config /etc/prometheus/prometheus.yml
+docker run --rm --mount "type=bind,source=$($PWD.Path)/infra/observability/prometheus,target=/config,readonly" --workdir /config --entrypoint /bin/promtool prom/prometheus:v3.17.0 test rules alerts.test.yml
 ```
 
 | Действие | Ожидаемый результат |

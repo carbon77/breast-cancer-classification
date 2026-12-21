@@ -1,11 +1,12 @@
 .DEFAULT_GOAL := help
 RUN := uv run --locked
 STACK ?= serving
-SERVING_COMPOSE := docker compose -p busi-serving -f compose.serving.yaml
+COMPOSE := docker compose --project-directory .
+SERVING_COMPOSE := $(COMPOSE) -p busi-serving -f infra/compose.serving.yaml
 COMPOSE_serving := $(SERVING_COMPOSE)
-COMPOSE_mlflow := docker compose -f compose.mlflow.yaml
-COMPOSE_observability := $(SERVING_COMPOSE) -f compose.observability.yaml
-COMPOSE_all := docker compose -f compose.all.yaml
+COMPOSE_mlflow := $(COMPOSE) -f infra/compose.mlflow.yaml
+COMPOSE_observability := $(SERVING_COMPOSE) -f infra/compose.observability.yaml
+COMPOSE_all := $(COMPOSE) -f infra/compose.all.yaml
 STACK_COMPOSE = $(or $(COMPOSE_$(STACK)),$(error Unknown STACK '$(STACK)'. Choose serving, mlflow, observability, or all))
 MODEL_RELEASE ?=
 DVC_REMOTE ?=
