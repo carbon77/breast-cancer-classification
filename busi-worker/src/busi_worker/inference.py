@@ -90,6 +90,31 @@ class BusiPredictor:
         if hashlib.sha256(model_bytes).hexdigest() != manifest["model_sha256"]:
             raise ValueError("SHA-256 файла ONNX отличается от манифеста.")
 
+        self.configure(manifest)
+        self.heatmap_model = None
+        try:
+            self.session = ort.InferenceSession(
+                model_bytes, providers=["CPUExecutionProvider"]
+            )
+            with Image.new("RGB", (1, 1)) as image:
+                self.predict(image)
+        except Exception as error:
+            raise ValueError(f"Ошибка пробного CPU-инференса BUSI: {error}") from error
+
+        try:
+            self.heatmap_model = prepare_heatmap(
+                model_bytes,
+                self.model_name,
+                self.input_name,
+                self.output_name,
+                len(self.classes),
+            )
+        except Exception:
+            logger.exception(
+                "Не удалось подготовить тепловые карты для %s.", self.model_version
+            )
+
+    def configure(self, manifest):
         preprocessing = manifest["preprocessing"]
         if (
             preprocessing["channels"] != "RGB"
@@ -118,28 +143,6 @@ class BusiPredictor:
         self.std = std[:, None, None]
         self.input_name = manifest["input_name"]
         self.output_name = manifest["output_name"]
-        self.heatmap_model = None
-        try:
-            self.session = ort.InferenceSession(
-                model_bytes, providers=["CPUExecutionProvider"]
-            )
-            with Image.new("RGB", (1, 1)) as image:
-                self.predict(image)
-        except Exception as error:
-            raise ValueError(f"Ошибка пробного CPU-инференса BUSI: {error}") from error
-
-        try:
-            self.heatmap_model = prepare_heatmap(
-                model_bytes,
-                self.model_name,
-                self.input_name,
-                self.output_name,
-                len(self.classes),
-            )
-        except Exception:
-            logger.exception(
-                "Не удалось подготовить тепловые карты для %s.", self.model_version
-            )
 
     def predict(
         self,

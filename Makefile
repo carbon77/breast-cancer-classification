@@ -40,7 +40,8 @@ help:
 	@$(info   push-model     Publish the selected release to DVC. Set MODEL_RELEASE)
 	@$(info   pull-model     Restore the selected release from DVC. Set MODEL_RELEASE)
 	@$(info   prepare-model  Restore and install MODEL_RELEASE or the original batch ZIP)
-	@$(info   switch-model   Install MODEL_RELEASE and recreate the serving containers)
+	@$(info   prepare-triton Restore the three DVC releases and build the Triton repository)
+	@$(info   switch-model   Select MODEL_NAME in Triton through the running API)
 	@$(info   Set DVC_REMOTE=local to use the local DVC remote)
 	@$(info )
 	@$(info Validation:)
@@ -110,12 +111,18 @@ prepare-model:
 	$(RUN) dvc pull $(DVC_REMOTE_OPTION) "$(MODEL_ARCHIVE).dvc"
 	$(RUN) python -m busi_worker.prepare_model "$(MODEL_ARCHIVE)" $(if $(strip $(MODEL_RELEASE)),--expected-version "$(MODEL_RELEASE)")
 
-switch-model: private override export MODEL_CONFIG_PATH := /app/artifacts/local-inference/serving/config.json
-switch-model: private override export MODEL_PATH :=
-switch-model: private override export MODEL_VERSION := $(MODEL_RELEASE)
-switch-model: $(if $(strip $(MODEL_RELEASE)),prepare-model)
-	$(require-model-release)
-	$(SERVING_COMPOSE) up -d --force-recreate --wait
+TRITON_RELEASES := baseline-seed42-3b63f4c803c24ebe-548549b41d33bebe \
+	resnet18-seed42-e96546fe02b8e41c-ab180ffef3817d2b \
+	vit_tiny-seed42-02697e6eab06d4f5-2b884fa97f13568a
+TRITON_POINTERS := $(addprefix exports/,$(addsuffix .zip.dvc,$(TRITON_RELEASES)))
+.PHONY: prepare-triton
+prepare-triton:
+	$(RUN) dvc pull $(DVC_REMOTE_OPTION) $(TRITON_POINTERS)
+	$(RUN) python -m busi_worker.prepare_triton $(TRITON_POINTERS:.dvc=)
+
+switch-model:
+	$(if $(filter $(MODEL_NAME),baseline resnet18 vit_tiny),,$(error Set MODEL_NAME to baseline, resnet18 or vit_tiny))
+	curl --fail-with-body -X PUT http://localhost:$${SERVING_PORT:-8000}/api/v1/models/$(MODEL_NAME)/active
 
 lint:
 	$(RUN) ruff check .
@@ -124,10 +131,10 @@ lint:
 test:
 	$(RUN) pytest $(PYTEST_ARGS)
 
-up:
+up: $(if $(filter serving observability all,$(STACK)),prepare-triton)
 	$(STACK_COMPOSE) up -d --build --wait
 
-up-streamlit:
+up-streamlit: prepare-triton
 	$(SERVING_COMPOSE) up -d --build --wait frontend busi-worker
 
 down:

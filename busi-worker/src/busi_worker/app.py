@@ -3,7 +3,6 @@
 import asyncio
 import json
 import logging
-import os
 import re
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
@@ -19,17 +18,16 @@ from busi_messaging.database import (
     finish,
     record_attempt,
     register,
-    save_model,
 )
+from busi_messaging.triton import catalog, ensure_loaded, selected
 from fastapi import FastAPI, HTTPException, Request, UploadFile
 from opentelemetry import trace
 from prometheus_client import Counter
 
 from busi import telemetry
 from busi_worker.classification import classify
-from busi_worker.inference import BusiPredictor
 from busi_worker.metrics import ModelMetrics, metrics
-from busi_worker.prepare_model import DEFAULT_CONFIG_PATH
+from busi_worker.remote import TritonPredictor
 
 model_metrics = ModelMetrics()
 attempts = Counter(
@@ -66,20 +64,24 @@ async def execute(db, model, message, sender, job, heatmap):
         500,
         {"detail": "Не удалось выполнить инференс после трёх попыток."},
     )
-    for previous in range(row["attempts"], 3):
-        if previous:
-            await asyncio.sleep(previous)
-        await record_attempt(db, sender, job)
-        attempts.inc()
-        try:
-            payload = await asyncio.to_thread(infer, model, message, heatmap)
-            status = 200
-            break
-        except HTTPException as error:
-            status, payload = error.status_code, {"detail": error.detail}
-            break
-        except Exception:
-            logging.exception("Model execution failed")
+    async with selected(db, model) as entry:
+        predictor = TritonPredictor(entry)
+        model_metrics.model.info({"model_version": predictor.model_version})
+        for previous in range(row["attempts"], 3):
+            if previous:
+                await asyncio.sleep(previous)
+            await record_attempt(db, sender, job)
+            attempts.inc()
+            try:
+                await ensure_loaded(db, predictor.model_version)
+                payload = await asyncio.to_thread(infer, predictor, message, heatmap)
+                status = 200
+                break
+            except HTTPException as error:
+                status, payload = error.status_code, {"detail": error.detail}
+                break
+            except Exception:
+                logging.exception("Model execution failed")
     await finish(db, sender, job, status, payload)
     completed.labels("success" if status == 200 else "error").inc()
     return status, payload
@@ -148,21 +150,8 @@ async def consume_jobs(pool, writer, model):
 
 @asynccontextmanager
 async def lifespan(app):
-    model = BusiPredictor(
-        os.environ.get("MODEL_CONFIG_PATH") or DEFAULT_CONFIG_PATH,
-        model_path=os.environ.get("MODEL_PATH") or None,
-        expected_version=os.environ.get("MODEL_VERSION") or None,
-    )
-    model_metrics.model.info({"model_version": model.model_version})
+    model = catalog()
     async with resources() as (pool, writer):
-        metadata = dict(
-            model_name=model.model_name,
-            model_version=model.model_version,
-            classes=model.classes,
-            heatmap_available=model.heatmap_model is not None,
-        )
-        await save_model(pool, metadata)
-
         task = asyncio.create_task(consume_jobs(pool, writer, model))
         try:
             yield {"writer": writer, "consumer_task": task}

@@ -122,6 +122,13 @@ def prepare_grad_cam(
     Ожидается цепочка GlobalAveragePool, Flatten, Gemm. Веса Gemm приводятся
     к форме (классы, каналы) с учётом транспонирования и коэффициента alpha.
     """
+    outputs, weights = grad_cam_outputs(model, output_name, class_count)
+    return GradCamModel(
+        extract_session(model, input_name, outputs), input_name, weights
+    )
+
+
+def grad_cam_outputs(model, output_name, class_count):
     producers = {output: node for node in model.graph.node for output in node.output}
     head = producers[output_name]
     flatten = producers[head.input[0]]
@@ -155,8 +162,7 @@ def prepare_grad_cam(
     ):
         raise ValueError("Некорректные веса классификатора для Grad-CAM.")
 
-    session = extract_session(model, input_name, [pool.input[0]])
-    return GradCamModel(session, input_name, weights)
+    return [pool.input[0]], weights
 
 
 def prepare_rollout(model: onnx.ModelProto, input_name: str) -> AttentionRolloutModel:
@@ -164,6 +170,13 @@ def prepare_rollout(model: onnx.ModelProto, input_name: str) -> AttentionRollout
 
     Размер сетки читается из формы выхода свёртки, разбивающей снимок на патчи.
     """
+    outputs, grid = rollout_outputs(model, input_name)
+    return AttentionRolloutModel(
+        extract_session(model, input_name, outputs), input_name, grid
+    )
+
+
+def rollout_outputs(model, input_name):
     attention_outputs = {}
     for node in model.graph.node:
         match = re.search(r"(?:^|/)blocks\.(\d+)/attn/Softmax$", node.name)
@@ -186,9 +199,7 @@ def prepare_rollout(model: onnx.ModelProto, input_name: str) -> AttentionRollout
         raise ValueError("Не удалось определить размер сетки патчей ViT Tiny.")
 
     outputs = [attention_outputs[index] for index in range(12)]
-    return AttentionRolloutModel(
-        extract_session(model, input_name, outputs), input_name, patch_grid
-    )
+    return outputs, patch_grid
 
 
 def render_overlay(image: Image.Image, importance: np.ndarray) -> str:

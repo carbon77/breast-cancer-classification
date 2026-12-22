@@ -9,11 +9,10 @@ Streamlit показывает исходный снимок, предсказа
 Из корня проекта подготовьте артефакт модели, если он ещё отсутствует, и запустите стек.
 
 ```sh
-make prepare-model
 make up-streamlit
 ```
 
-Compose запустит Kafka, PostgreSQL, миграции, воркер и Streamlit. Если ранее запускали полный стек через `make up`, сначала выполните `make down`, чтобы остановить и `busi-api`.
+Compose запустит Kafka, PostgreSQL, миграции, Triton, воркер и Streamlit. Если ранее запускали полный стек через `make up`, сначала выполните `make down`, чтобы остановить и `busi-api`.
 
 Откройте [Streamlit](http://127.0.0.1:8501). Если порт занят, задайте другой, например `make up-streamlit STREAMLIT_PORT=18501`. Для остановки выполните `make down`.
 

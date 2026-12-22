@@ -14,7 +14,8 @@ from busi_messaging.broker import (
     reply_reader,
     resources,
 )
-from busi_messaging.database import fingerprint, get_model, get_result, register
+from busi_messaging.database import fingerprint, get_result, register
+from busi_messaging.triton import active, catalog, metadata, switch
 from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
 
@@ -26,8 +27,9 @@ from busi_api.middleware import internal_server_error, log_request
 
 @asynccontextmanager
 async def lifespan(app):
+    models = catalog()
     async with resources() as (pool, writer):
-        yield dict(pool=pool, writer=writer)
+        yield dict(pool=pool, writer=writer, models=models)
 
 
 app = FastAPI(title="busi-api", lifespan=lifespan)
@@ -46,10 +48,13 @@ async def health(request: Request):
 
 @app.get("/model-info")
 async def model_info(request: Request):
-    payload = await get_model(request.state.pool)
-    if not payload:
-        raise HTTPException(503, "Модель ещё не загружена.")
-    return json.loads(payload)
+    return metadata(request.state.models[await active(request.state.pool)])
+
+
+@app.put("/api/v1/models/{name}/active")
+async def select_model(name: str, request: Request):
+    async with request.state.pool.acquire() as db:
+        return await switch(db, request.state.models, name)
 
 
 @app.get("/api/v1/results/{job}")
