@@ -1,13 +1,13 @@
 import numpy as np
-from busi_worker.inference import BusiPredictor, preprocess_image
+from busi_worker.inference import preprocess_image
 from PIL import Image
 
 from busi import CLASSES
-from tests.fixture_model import FIXTURE_CONFIG, PIXELS
+from tests.fixture_model import FIXTURE_CONFIG, PIXELS, reference_predictor
 
 
 def test_model_contract_on_cpu():
-    predictor = BusiPredictor(FIXTURE_CONFIG)
+    predictor = reference_predictor(FIXTURE_CONFIG)
     assert predictor.session.get_providers() == ["CPUExecutionProvider"]
     assert predictor.classes == CLASSES
     (input_meta,) = predictor.session.get_inputs()

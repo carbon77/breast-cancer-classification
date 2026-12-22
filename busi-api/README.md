@@ -89,16 +89,7 @@ dbmate --migrations-dir busi-messaging/migrations --no-dump-schema up
 
 Откат начальной миграции удаляет таблицы заданий и метаданных модели.
 
-## Автономный запуск модели в WSL
-
-Команды запускаются из корня проекта.
-
-```bash
-make prepare-model
-uv run --locked uvicorn busi_api.standalone:app --no-access-log
-```
-
-Команда `make prepare-model` восстанавливает `exports/busi-batch.zip` через DVC и извлекает из него конфигурацию, манифест и ONNX в `artifacts/local-inference/serving/`. Для скачивания используйте [настройки доступа к DVC](../README.md#dvc). Архив содержит модель-кандидат, выбранную по validation.
+## Запрос прогноза
 
 Передайте PNG в поле `file` с помощью `curl`.
 
@@ -106,7 +97,7 @@ uv run --locked uvicorn busi_api.standalone:app --no-access-log
 curl --fail-with-body -F 'file=@scan.png' http://127.0.0.1:8000/api/v1/predict
 ```
 
-Ответ содержит `predicted_class`, `probabilities` и `model_version`. Сервис загружает модель один раз при запуске. Если артефакт отсутствует или не проходит проверку, запуск завершится с ошибкой.
+Ответ содержит `predicted_class`, `probabilities` и `model_version`.
 
 Чтобы получить тепловую карту, добавьте `include_heatmap=true`.
 
@@ -133,7 +124,7 @@ curl --fail-with-body -F 'file=@scan.png' 'http://127.0.0.1:8000/api/v1/predict?
 
 [Запуск и проверка стека мониторинга](../docs/observability-plan.md#как-проверить)
 
-Локальная проверка с синтетической ONNX-моделью использует ту же команду, что и CI.
+Проверка работающего стека с синтетическим PNG.
 
 ```sh
 uv run --locked python -m tests.smoke_api
@@ -155,14 +146,6 @@ curl --fail http://localhost:8000/model-info
 
 Доступны `baseline`, `resnet18` и `vit_tiny`. Ручка возвращает метаданные выбранной модели. Во время загрузки новой версии воркеры продолжают работу на прежней. После подтверждения готовности API сохраняет выбор в PostgreSQL и дожидается завершения заданий на старой версии для её выгрузки. При ошибке загрузки API отвечает 503, при неизвестном имени — 404.
 
-### Настройки автономного API
-
-| Переменная | Назначение |
-| --- | --- |
-| `MODEL_CONFIG_PATH` | Путь к конфигурации сервинга. По умолчанию используется `artifacts/local-inference/serving/config.json`. |
-| `MODEL_PATH` | Путь к ONNX. По умолчанию используется файл из манифеста. SHA‑256 проверяется в обоих случаях. |
-| `MODEL_VERSION` | Ожидаемая версия при запуске. При несовпадении с манифестом сервис завершает запуск с ошибкой. |
-
 ### Версии из ноутбука 03
 
 Скачайте ZIP нужной модели из [03_train_batch_colab.ipynb](../notebooks/03_train_batch_colab.ipynb) и поместите его в `exports/`. Используйте имя файла без `.zip` как `MODEL_RELEASE`. Подставьте имя скачанной версии вместо `VERSION` в командах ниже.
@@ -177,43 +160,9 @@ git add exports/VERSION.zip.dvc exports/.gitignore
 
 ```sh
 make pull-model MODEL_RELEASE=VERSION
-make prepare-model MODEL_RELEASE=VERSION
 make switch-model MODEL_NAME=resnet18
 ```
 
-`pull-model` скачивает ZIP. `prepare-model` устанавливает модель для автономного запуска. `switch-model` переключает запущенный Compose через HTTP API.
-
-### Ручная установка ZIP
-
-В [02_train_colab.ipynb](../notebooks/02_train_colab.ipynb) выберите `mode=export`, `export_kind=inference` и источник. `selected` берёт итоговую модель из `report`. `run` берёт модель и seed завершённого запуска и помечает манифест как кандидат.
-
-Сохраните ZIP действующей версии для отката. Подготовьте новый экспорт на хосте, пока текущий API обслуживает запросы.
-
-```bash
-uv run --locked python -m busi_worker.prepare_model /path/to/new-export.zip
-```
-
-Для нестандартного пути конфигурации передайте `--config-path`. Команда проверяет манифест, SHA‑256 и пробное предсказание, затем публикует папку версии и атомарно заменяет конфигурацию. Опубликованная версия допускает повторную установку того же артефакта. Если веса или манифест изменились, экспортируйте их под новым идентификатором версии.
-
-Если при запуске заданы `MODEL_PATH` и `MODEL_VERSION`, обновите их для новой версии или уберите переопределения. При локальном запуске перезапустите Uvicorn с обновлённым окружением.
-
-```bash
-curl --fail http://127.0.0.1:8000/health
-curl --fail http://127.0.0.1:8000/model-info
-curl --fail-with-body -F 'file=@scan.png;type=image/png' http://127.0.0.1:8000/api/v1/predict
-```
-
-Сверьте `model_version` в двух последних ответах с выбранным экспортом. Если проверка не прошла, выполните `busi_worker.prepare_model` с предыдущим ZIP, восстановите прежние значения переменных и повторите перезапуск и проверки.
-
-Для локальной проверки артефакта можно напрямую вызвать `BusiPredictor`. Он проверяет манифест и SHA-256 файла ONNX и выполняет пробное предсказание в ONNX Runtime на CPU.
-
-```python
-from PIL import Image
-from busi_worker.inference import BusiPredictor
-
-predictor = BusiPredictor("artifacts/local-inference/serving/config.json")
-with Image.open("scan.png") as image:
-    result = predictor.predict(image)
-```
+`pull-model` скачивает ZIP. `switch-model` переключает запущенный Compose через HTTP API.
 
 Маршруты и контракт HTTP описаны в [архитектуре](../docs/architecture.md). Предупреждение об исследовательском назначении и тепловые карты относятся к контракту приложения. Параметры измерений и результаты доступны в [отчёте о производительности](benchmark.md).

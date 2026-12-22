@@ -11,7 +11,6 @@ from zipfile import ZipFile
 import onnx
 
 from busi_worker.heatmap import grad_cam_outputs, rollout_outputs
-from busi_worker.inference import BusiPredictor
 from busi_worker.prepare_model import _stage_archive
 
 
@@ -28,7 +27,6 @@ def prepare(archives, root):
             config = source / "config.json"
             with ZipFile(archive) as bundle:
                 _, model_path, manifest = _stage_archive(bundle, config, archive.stem)
-            reference = BusiPredictor(config)
             name = manifest["model"]
             release = manifest["model_version"]
             if name in catalog or not re.fullmatch(r"[a-zA-Z0-9_-]+", release):
@@ -39,7 +37,7 @@ def prepare(archives, root):
                 heatmap = dict(method="attention-rollout", grid=grid)
             else:
                 outputs, weights = grad_cam_outputs(
-                    graph, manifest["output_name"], len(reference.classes)
+                    graph, manifest["output_name"], len(manifest["preprocessing"]["classes"])
                 )
                 heatmap = dict(method="grad-cam", weights=weights.tolist())
             values = {v.name: v for v in graph.graph.value_info}

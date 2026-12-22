@@ -14,9 +14,10 @@ from zipfile import ZipFile
 
 import httpx
 import numpy as np
-from busi_worker.inference import BusiPredictor
 from busi_worker.prepare_model import _stage_archive
 from PIL import Image
+
+from tests.fixture_model import reference_predictor
 
 
 def verify(client, name, image, png):
@@ -31,7 +32,7 @@ def verify(client, name, image, png):
         config = Path(directory) / "config.json"
         with ZipFile(Path("exports") / f"{version}.zip") as archive:
             _stage_archive(archive, config, version)
-        reference = BusiPredictor(config)
+        reference = reference_predictor(config)
         for heatmap in (False, True):
             expected = reference.predict(image, include_heatmap=heatmap)
             response = client.post(

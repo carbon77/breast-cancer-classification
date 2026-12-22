@@ -8,7 +8,10 @@ from shutil import copyfileobj
 from tempfile import TemporaryDirectory
 from zipfile import BadZipFile, ZipFile
 
-from busi_worker.inference import BusiPredictor
+import onnx
+from google.protobuf.message import DecodeError
+
+from busi_worker.inference import preprocessing_config
 
 DEFAULT_CONFIG_PATH = Path("artifacts/local-inference/serving/config.json").resolve()
 
@@ -46,7 +49,6 @@ def prepare_model(
         manifest_path, model_path, manifest = _stage_archive(
             archive, staged_config, expected_version
         )
-        BusiPredictor(staged_config)
         _publish_version(staging_dir, serving_dir, manifest_path, model_path, manifest)
         staged_config.replace(config_path)
 
@@ -87,6 +89,14 @@ def _stage_archive(
         staged_model.open("wb") as destination,
     ):
         copyfileobj(source, destination)
+    with staged_model.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != manifest["model_sha256"]:
+            raise ValueError("SHA-256 файла ONNX отличается от манифеста.")
+    preprocessing_config(manifest)
+    try:
+        onnx.checker.check_model(staged_model)
+    except (DecodeError, onnx.checker.ValidationError) as error:
+        raise ValueError(f"Некорректный граф ONNX: {error}") from error
     (staging_dir / manifest_path).write_bytes(manifest_bytes)
     staged_config.write_bytes(config_bytes)
     return manifest_path, model_path, manifest

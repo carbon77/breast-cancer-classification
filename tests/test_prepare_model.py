@@ -5,7 +5,6 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
-from busi_worker.inference import BusiPredictor
 from busi_worker.prepare_model import prepare_model
 
 from tests.fixture_model import FIXTURE_CONFIG
@@ -112,7 +111,7 @@ class PrepareModelTest(unittest.TestCase):
             previous_config = config_path.read_bytes()
 
             for archive_options, error in (
-                ({"model": b"not ONNX"}, "Ошибка пробного CPU-инференса"),
+                ({"model": b"not ONNX"}, "Некорректный граф ONNX"),
                 ({"manifest_updates": {"model_sha256": "wrong-sha"}}, "SHA-256"),
                 (
                     {"manifest_updates": {"model_version": "wrong"}},
@@ -137,7 +136,9 @@ class PrepareModelTest(unittest.TestCase):
             original_config = config_path.read_bytes()
             write_archive(candidate, "candidate")
             prepare_model(candidate, config_path)
-            self.assertEqual(BusiPredictor(config_path).model_version, "candidate")
+            self.assertEqual(
+                json.loads(config_path.read_bytes())["model_version"], "candidate"
+            )
             new_config = config_path.read_bytes()
             baseline_manifest = config_path.parent / "models/baseline/manifest.json"
             original_manifest = baseline_manifest.read_bytes()
@@ -153,7 +154,9 @@ class PrepareModelTest(unittest.TestCase):
 
             prepare_model(baseline, config_path)
             self.assertEqual(config_path.read_bytes(), original_config)
-            self.assertEqual(BusiPredictor(config_path).model_version, "baseline")
+            self.assertEqual(
+                json.loads(config_path.read_bytes())["model_version"], "baseline"
+            )
             self.assertTrue(
                 (config_path.parent / "models/candidate/manifest.json").is_file()
             )

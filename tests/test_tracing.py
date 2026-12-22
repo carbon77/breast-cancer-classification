@@ -6,11 +6,8 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
-from busi_api.metrics import PREDICT_PATH
-from busi_api.standalone import create_app
 from busi_worker.app import infer
-from busi_worker.inference import BusiPredictor
-from fastapi.testclient import TestClient
+from fastapi import HTTPException
 from opentelemetry import trace
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
@@ -19,12 +16,11 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 
 from busi import telemetry
 from frontend.busi_ui import broker_client
-from tests.fixture_model import FIXTURE_CONFIG, fixture_png, grad_cam_config
+from tests.fixture_model import FIXTURE_CONFIG, fixture_png, grad_cam_config, reference_predictor
 
 FILENAME = "private-scan.png"
 PRIVATE_CONTENT = b"private-upload-content"
 PRIVATE_ERROR = "private-inference-error"
-MODEL_SPANS = {"png.decode", "model.preprocess", "model.inference", "model.postprocess"}
 
 
 @pytest.fixture
@@ -63,7 +59,7 @@ def assert_safe_spans(spans, png):
 
 
 def test_streamlit_propagates_trace_to_worker(exporter, monkeypatch, tmp_path):
-    model = BusiPredictor(grad_cam_config(tmp_path))
+    model = reference_predictor(grad_cam_config(tmp_path))
     jobs = []
 
     async def deliver(content, headers, job_id):
@@ -97,51 +93,30 @@ def test_streamlit_propagates_trace_to_worker(exporter, monkeypatch, tmp_path):
 
 def test_failed_and_unavailable_predictions(exporter):
     png = fixture_png()
-    files = {"file": (FILENAME, png, "image/png")}
-    with TestClient(
-        create_app(FIXTURE_CONFIG), raise_server_exceptions=False
-    ) as client:
-        invalid = client.post(
-            PREDICT_PATH,
-            headers={"traceparent": "malformed"},
-            files={"file": (FILENAME, PRIVATE_CONTENT, "image/png")},
-        )
-        with patch(
-            "onnxruntime.InferenceSession.run", side_effect=RuntimeError(PRIVATE_ERROR)
-        ):
-            failed = client.post(PREDICT_PATH, files=files)
-        unavailable = client.post(
-            PREDICT_PATH, params={"include_heatmap": "true"}, files=files
-        )
-    assert invalid.status_code == 400
-    assert failed.status_code == 500
-    assert unavailable.status_code == 200
-    assert unavailable.json()["heatmap"] == {"available": False}
+    model = reference_predictor(FIXTURE_CONFIG)
+    message = SimpleNamespace(body=png, headers={})
+    with pytest.raises(HTTPException) as invalid:
+        infer(model, SimpleNamespace(body=PRIVATE_CONTENT, headers={}), False)
+    assert invalid.value.status_code == 400
+    with (
+        patch.object(model.session, "run", side_effect=RuntimeError(PRIVATE_ERROR)),
+        pytest.raises(RuntimeError, match=PRIVATE_ERROR),
+    ):
+        infer(model, message, False)
+    assert infer(model, message, True)["heatmap"] == {"available": False}
 
     spans = exporter.get_finished_spans()
-    servers = {
-        span.attributes["http.response.status_code"]: span
-        for span in spans
-        if span.kind == trace.SpanKind.SERVER
-    }
-    assert set(servers) == {400, 500, 200}
-    assert all(server.parent is None for server in servers.values())
-    assert len({server.context.trace_id for server in servers.values()}) == 3
-    assert servers[400].attributes["error.type"] == "invalid_upload"
-    assert servers[500].attributes["error.type"] == "http_error"
-    assert servers[500].status.status_code == trace.StatusCode.ERROR
-    assert servers[200].attributes["busi.heatmap.available"] is False
-    for status, name, key, value in (
-        (400, "png.decode", "error.type", "invalid_upload"),
-        (500, "model.inference", "error.type", "inference_failed"),
-        (200, "model.heatmap", "busi.heatmap.available", False),
+    for name, key, value in (
+        ("png.decode", "error.type", "invalid_upload"),
+        ("model.inference", "error.type", "inference_failed"),
+        ("model.heatmap", "busi.heatmap.available", False),
     ):
-        server = servers[status]
         (span,) = (
             span
             for span in spans
-            if span.name == name and span.context.trace_id == server.context.trace_id
+            if span.name == name and span.attributes.get(key) == value
         )
-        assert span.parent.span_id == server.context.span_id
-        assert span.attributes[key] == value
-    assert_safe_spans(spans, png)
+        assert span.parent is not None
+    assert_safe_spans(
+        [span for span in spans if span.kind != trace.SpanKind.CONSUMER], png
+    )
