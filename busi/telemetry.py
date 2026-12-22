@@ -3,6 +3,7 @@
 import os
 from collections.abc import Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import cache
 
 from opentelemetry import trace
@@ -55,12 +56,15 @@ def trace_id_fields(span: trace.Span) -> dict[str, str]:
     )
 
 
+MODEL_SERVICE = ContextVar("model_service", default="busi-api")
+
+
 @contextmanager
 def model_span(name: str, error_category: str) -> Iterator[trace.Span]:
     if not trace.get_current_span().is_recording():
         yield trace.INVALID_SPAN
         return
-    with get_tracer("busi-api").start_as_current_span(
+    with get_tracer(MODEL_SERVICE.get()).start_as_current_span(
         name, record_exception=False, set_status_on_exception=False
     ) as span:
         try:

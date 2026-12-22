@@ -3,33 +3,26 @@
 import streamlit as st
 from streamlit.delta_generator import DeltaGenerator
 
-from .api_client import (
-    CLASS_LABELS,
-    HEATMAP_LABELS,
-    request_heatmap,
-    request_prediction,
-)
+from .predictions import CLASS_LABELS, HEATMAP_LABELS, parse_heatmap, parse_prediction
 
 
-def clear_prediction() -> None:
-    """Удалить из сессии результат классификации, карту и её переключатель."""
+def clear_prediction(page: str) -> None:
     for key in ("prediction", "heatmap", "show_heatmap"):
-        st.session_state.pop(key, None)
+        st.session_state.pop(f"{page}.{key}", None)
 
 
-def render_results(
-    content: bytes, filename: str, *, submitted: bool, preview_area: DeltaGenerator
-) -> None:
-    """Запросить классификацию по кнопке и показать сохранённый результат."""
+def render_results(content, *, submitted, preview_area, page, infer) -> None:
     if submitted:
-        clear_prediction()
+        clear_prediction(page)
         try:
-            with st.spinner("Модель обрабатывает снимок…"):
-                st.session_state.prediction = request_prediction(content, filename)
+            with st.spinner("Снимок в обработке…"):
+                st.session_state[f"{page}.prediction"] = parse_prediction(
+                    infer(content)
+                )
         except ValueError as error:
             st.error(str(error))
 
-    prediction = st.session_state.get("prediction")
+    prediction = st.session_state.get(f"{page}.prediction")
     if not prediction:
         return
 
@@ -40,24 +33,26 @@ def render_results(
     st.text(f"Версия модели — {model_version}")
 
     # Строим карту по переключателю, чтобы сразу показать результат классификации.
-    if st.toggle("Показать тепловую карту", key="show_heatmap"):
-        render_heatmap(content, filename, predicted_class, model_version, preview_area)
+    if st.toggle("Показать тепловую карту", key=f"{page}.show_heatmap"):
+        render_heatmap(
+            content, predicted_class, model_version, preview_area, page, infer
+        )
 
 
 def render_heatmap(
     content: bytes,
-    filename: str,
     predicted_class: str,
     model_version: str,
     preview_area: DeltaGenerator,
+    page: str,
+    infer,
 ) -> None:
     """Загрузить карту при первом показе и подставить её вместо предпросмотра."""
     try:
-        if "heatmap" not in st.session_state:
+        if f"{page}.heatmap" not in st.session_state:
             with st.spinner("Строим тепловую карту…"):
-                st.session_state.heatmap = request_heatmap(
-                    content,
-                    filename,
+                st.session_state[f"{page}.heatmap"] = parse_heatmap(
+                    infer(content, include_heatmap=True),
                     predicted_class=predicted_class,
                     model_version=model_version,
                 )
@@ -65,7 +60,7 @@ def render_heatmap(
         st.warning(str(error))
         return
 
-    method, overlay = st.session_state.heatmap
+    method, overlay = st.session_state[f"{page}.heatmap"]
     if method == "grad-cam":
         target = CLASS_LABELS[predicted_class]
         description = "Цвет показывает области, поддерживающие оценку этого класса."

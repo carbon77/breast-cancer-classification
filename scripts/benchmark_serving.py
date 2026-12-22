@@ -21,10 +21,9 @@ import httpx
 import numpy as np
 import onnxruntime
 import psutil
+from busi_worker.inference import BusiPredictor
+from busi_worker.prepare_model import DEFAULT_CONFIG_PATH
 from PIL import Image
-
-from serving.inference import BusiPredictor
-from serving.prepare_model import DEFAULT_CONFIG_PATH
 
 
 def latency_ms(samples: list[float]) -> dict[str, float] | None:
@@ -182,7 +181,7 @@ def run_http(args: argparse.Namespace, version: str) -> list[dict]:
         sys.executable,
         "-m",
         "uvicorn",
-        "serving.app:app",
+        "busi_api.standalone:app",
         "--host",
         "127.0.0.1",
         "--port",

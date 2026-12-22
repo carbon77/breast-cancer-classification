@@ -1,0 +1,6 @@
+fastapi>=0.165.0
+uvicorn>=0.55.0
+busi-messaging
+busi-core
+prometheus-client>=0.25
+python-multipart>=0.0.34

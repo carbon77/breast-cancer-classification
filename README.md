@@ -24,7 +24,7 @@ make test
 | `make up STACK=observability` | FastAPI, Streamlit и мониторинг |
 | `make up STACK=all` | Все сервисы из `infra/compose.all.yaml` |
 
-Для остановки используйте `make down` с тем же значением `STACK`. Для `all` подготовьте модель и задайте `MLFLOW_POSTGRES_PASSWORD` в `.env`. Перед запуском `all` остановите ранее запущенные стеки, чтобы освободить общие порты. Проект `busi-all` использует собственные тома Docker. См. инструкции по [подготовке модели](serving/README.md#запуск-через-docker-compose) и [настройке MLflow](docs/colab-kaggle.md#локальный-просмотр-batch-экспериментов).
+Для остановки используйте `make down` с тем же значением `STACK`. Для `all` подготовьте модель и задайте `MLFLOW_POSTGRES_PASSWORD` в `.env`. Перед запуском `all` остановите ранее запущенные стеки, чтобы освободить общие порты. Проект `busi-all` использует собственные тома Docker. См. инструкции по [подготовке модели](busi-api/README.md#запуск-через-docker-compose) и [настройке MLflow](docs/colab-kaggle.md#локальный-просмотр-batch-экспериментов).
 
 ## Запуск в Kubernetes
 
@@ -47,7 +47,7 @@ uv run --locked pre-commit install
 |---|---|
 | [busi/](busi/) | Аудит BUSI, разбиение и загрузчики изображений |
 | [data/busi.dvc](data/busi.dvc) | DVC-указатель на исходный датасет |
-| [serving/](serving/README.md) | API инференса |
+| [busi-api/](busi-api/README.md) | API инференса |
 | [frontend/](frontend/README.md) | Интерфейс загрузки УЗИ и просмотра результата |
 | [infra/](infra/) | Docker, Compose, Kubernetes и конфигурация мониторинга |
 | [configs/](configs/README.md) | Параметры экспериментов и сервиса |
@@ -102,7 +102,7 @@ Git хранит [указатель на BUSI](data/busi.dvc) и настрой
 
 Локальное хранилище по-прежнему доступно через `-r local`, например `uv run dvc pull -r local data/busi.dvc`.
 
-Для приложения публикуйте отдельный ONNX ZIP из ноутбука 03 через [команды Make и DVC](serving/README.md#версии-из-ноутбука-03).
+Для приложения публикуйте отдельный ONNX ZIP из ноутбука 03 через [команды Make и DVC](busi-api/README.md#версии-из-ноутбука-03).
 
 Для регистрации тренировочного checkpoint сохраните его вместе с preprocessing, затем выполните `uv run dvc add models/model.pt` и `uv run dvc push models/model.pt.dvc`. Включите указатель и созданный DVC файл .gitignore в тот же Git-коммит, что и метаданные версии split. Для восстановления используйте `uv run dvc pull models/model.pt.dvc`.
 

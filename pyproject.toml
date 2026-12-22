@@ -3,6 +3,8 @@ name = "breast-cancer-classification"
 version = "0.1.0"
 requires-python = ">=3.11"
 dependencies = [
+    "busi-api",
+    "busi-worker",
     "numpy",
     "onnx>=1.20",
     "onnxruntime",
@@ -43,6 +45,8 @@ dev = [
 ]
 frontend = [
     "httpx>=0.29.0",
+    "aiokafka>=0.12,<1",
+    "busi-messaging",
     "opentelemetry-exporter-otlp-proto-http",
     "pillow",
     "streamlit>=1.55.0",
@@ -59,6 +63,9 @@ training = [
 ]
 
 [tool.uv.sources]
+busi-messaging = { path = "busi-messaging", editable = true }
+busi-api = { path = "busi-api", editable = true }
+busi-worker = { path = "busi-worker", editable = true }
 torch = { index = "pytorch-cpu", marker = "sys_platform != 'darwin'" }
 torchvision = { index = "pytorch-cpu", marker = "sys_platform != 'darwin'" }
 

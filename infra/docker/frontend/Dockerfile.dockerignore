@@ -9,3 +9,8 @@
 **/.env
 **/.env.*
 **/.aws
+!busi-messaging/
+!busi-messaging/pyproject.toml
+!busi-messaging/src/
+!busi-messaging/src/**
+**/__pycache__/

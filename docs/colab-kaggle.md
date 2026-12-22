@@ -73,7 +73,7 @@ print(images.shape, preprocessing["classes"], preprocessing["split_sha256"])
 
 Для быстрой проверки на BUSI выберите `model=baseline`, `mode=new`, `storage=drive`, новый `results_folder` и `epochs_this_session=1`. Выполните ноутбук целиком. В новой сессии выберите `mode=resume`, сохраните те же модель, seed, папку и лимит. Убедитесь, что обучение продолжилось со второй эпохи. Чтобы использовать весь оставшийся бюджет, установите `epochs_this_session=0`.
 
-После завершения каждой пары модель × seed используйте `test` с теми же настройками. Когда готовы все девять результатов, запустите `report`. Таблицы и разбор ошибок будут в `reports/`. При прохождении порогов M1–M3 в `serving/` появится [версионированная модель](../serving/README.md). Правила сравнения описаны в [плане экспериментов](baseline-experiment-plan.md).
+После завершения каждой пары модель × seed используйте `test` с теми же настройками. Когда готовы все девять результатов, запустите `report`. Таблицы и разбор ошибок будут в `reports/`. При прохождении порогов M1–M3 в `serving/` появится [версионированная модель](../busi-api/README.md). Правила сравнения описаны в [плане экспериментов](baseline-experiment-plan.md).
 
 ## Серия экспериментов за одну сессию
 
@@ -85,7 +85,7 @@ print(images.shape, preprocessing["classes"], preprocessing["split_sha256"])
 
 ### Локальный просмотр batch-экспериментов
 
-ZIP с моделью публикуется отдельно через [команды Make и DVC](../serving/README.md#настройки-и-смена-модели). Для импорта экспериментов поместите `busi-batch-report.zip` в `exports/` в корне проекта.
+ZIP с моделью публикуется отдельно через [команды Make и DVC](../busi-api/README.md#настройки-и-смена-модели). Для импорта экспериментов поместите `busi-batch-report.zip` в `exports/` в корне проекта.
 
 Скопируйте `.env.example` в `.env`, если файла ещё нет. Задайте `MLFLOW_POSTGRES_PASSWORD` до первого запуска PostgreSQL. Для строки подключения используйте пароль из букв и цифр. В PowerShell его можно сгенерировать командой `[guid]::NewGuid().ToString('N')`.
 
@@ -115,4 +115,4 @@ uv run --with mlflow==3.10.1 mlflow ui --backend-store-uri sqlite:///artifacts/i
 
 ## ONNX для локального приложения
 
-Выберите `mode=export` и `export_kind=inference`. `inference_source=selected` скачивает финальную модель из `report`, если та прошла M1–M3. `inference_source=run` скачивает лучший checkpoint завершённой пары модель × seed в формате ONNX с пометкой кандидата. Экспорт работает на CPU по сохранённым файлам. Распаковка и пример локального вызова описаны в [serving](../serving/README.md).
+Выберите `mode=export` и `export_kind=inference`. `inference_source=selected` скачивает финальную модель из `report`, если та прошла M1–M3. `inference_source=run` скачивает лучший checkpoint завершённой пары модель × seed в формате ONNX с пометкой кандидата. Экспорт работает на CPU по сохранённым файлам. Распаковка и пример локального вызова описаны в [serving](../busi-api/README.md).
