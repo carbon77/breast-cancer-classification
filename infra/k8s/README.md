@@ -36,9 +36,9 @@ Argo CD читает `infra/k8s/docker-hub/api` для `fastapi` и `infra/k8s/d
 
 Secret `busi-registry` создаётся из локального файла через `infra/k8s/registry` и отображается в `fastapi` как внешний ресурс. После слияния PR укажите `master` в `spec.source.targetRevision` обоих приложений.
 
-## Доступ к Streamlit через Gateway API
+## Доступ к приложению через Gateway API
 
-После запуска приложения и Argo CD установите Gateway API и NGINX Gateway Fabric 2.4.2 через Helm. Gateway использует внутренний Service `ClusterIP`. Маршрут передаёт запросы с `/` в `frontend:8501`. NGINX принимает тело запроса до 11 МиБ, чтобы через него можно было загрузить PNG размером до 10 МиБ.
+После запуска приложения и Argo CD установите Gateway API и NGINX Gateway Fabric 2.4.2 через Helm. Gateway использует внутренний Service `ClusterIP`. Префикс `/api` направляется в `api:8000` с сохранением пути запроса. Маршрут `/` обслуживает Streamlit через `frontend:8501`. NGINX принимает тело запроса до 11 МиБ, чтобы через него можно было загрузить PNG размером до 10 МиБ.
 
 ```sh
 kubectl --context minikube apply --server-side -k "https://github.com/nginx/nginx-gateway-fabric/config/crd/gateway-api/standard?ref=v2.4.2"
@@ -47,7 +47,7 @@ helm upgrade --install ngf oci://ghcr.io/nginx/charts/nginx-gateway-fabric --ver
 kubectl --context minikube apply --server-side -f infra/k8s/argocd/gateway.yaml
 ```
 
-В Argo CD выполните **Sync** для `busi-gateway`. В его дереве появятся Gateway `busi-web` и HTTPRoute `streamlit`. После слияния PR укажите `master` в `spec.source.targetRevision` приложения `busi-gateway`.
+В Argo CD выполните **Sync** для `busi-gateway`. В его дереве появятся Gateway `busi-web` и маршруты `fastapi` и `streamlit`. После слияния PR укажите `master` в `spec.source.targetRevision` приложения `busi-gateway`.
 
 ```sh
 kubectl --context minikube -n busi-serving wait --for=condition=Programmed gateway/busi-web --timeout=180s
@@ -55,6 +55,12 @@ kubectl --context minikube -n busi-serving port-forward service/busi-web-nginx 8
 ```
 
 Откройте [Streamlit через Gateway](http://127.0.0.1:8081).
+
+В другом терминале можно отправить PNG напрямую в FastAPI.
+
+```sh
+curl --fail-with-body -F 'file=@scan.png;type=image/png' http://127.0.0.1:8081/api/v1/predict
+```
 
 ## Запуск с локальными образами
 

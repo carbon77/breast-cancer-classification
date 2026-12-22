@@ -3,5 +3,7 @@ kind: Kustomization
 namespace: busi-serving
 resources:
   - gateway.yaml
+  - api-route.yaml
+  - api-client-settings.yaml
   - frontend-route.yaml
   - frontend-client-settings.yaml
