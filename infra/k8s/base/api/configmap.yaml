@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: busi-serving-config
+data:
+  MODEL_CONFIG_PATH: /app/artifacts/local-inference/serving/config.json
+  BUSI_API_URL: http://api:8000

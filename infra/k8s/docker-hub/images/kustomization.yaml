@@ -1,0 +1,18 @@
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+images:
+  - name: busi-api
+    newName: docker.io/mogh03/busi-serving
+    digest: sha256:687900449362f12ae77dc68da2c7727b3e5434a445cf3907c45a5352227ecc6b
+  - name: busi-frontend
+    newName: docker.io/mogh03/busi-serving
+    digest: sha256:9d9aa68bec61ae0f9e671c8b5ea5245e72a31973954aec056180d79683f5cf35
+patches:
+  - target:
+      kind: Deployment
+      name: api|frontend
+    patch: |-
+      - op: add
+        path: /spec/template/spec/imagePullSecrets
+        value:
+          - name: busi-registry

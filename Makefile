@@ -1,18 +1,28 @@
 .DEFAULT_GOAL := help
 RUN := uv run --locked
 STACK ?= serving
-SERVING_COMPOSE := docker compose -p busi-serving -f compose.serving.yaml
+COMPOSE := docker compose --project-directory .
+SERVING_COMPOSE := $(COMPOSE) -p busi-serving -f infra/compose.serving.yaml
 COMPOSE_serving := $(SERVING_COMPOSE)
-COMPOSE_mlflow := docker compose -f compose.mlflow.yaml
-COMPOSE_observability := $(SERVING_COMPOSE) -f compose.observability.yaml
-COMPOSE_all := docker compose -f compose.all.yaml
+COMPOSE_mlflow := $(COMPOSE) -f infra/compose.mlflow.yaml
+COMPOSE_observability := $(SERVING_COMPOSE) -f infra/compose.observability.yaml
+COMPOSE_all := $(COMPOSE) -f infra/compose.all.yaml
 STACK_COMPOSE = $(or $(COMPOSE_$(STACK)),$(error Unknown STACK '$(STACK)'. Choose serving, mlflow, observability, or all))
+K8S_PROFILE ?= minikube
+K8S_DEPLOYMENT ?= api
+K8S_APPS ?= fastapi streamlit busi-gateway
+KUBECTL := kubectl --context "$(K8S_PROFILE)"
+SERVING_KUBECTL := $(KUBECTL) -n busi-serving
+ARGOCD_KUBECTL := $(KUBECTL) -n argocd
+ARGOCD := $(ARGOCD_KUBECTL) exec statefulset/argocd-application-controller -- argocd
+NGINX_GATEWAY_VERSION := 2.4.2
 MODEL_RELEASE ?=
 DVC_REMOTE ?=
 MODEL_ARCHIVE = exports/$(or $(strip $(MODEL_RELEASE)),busi-batch).zip
 DVC_REMOTE_OPTION = $(if $(strip $(DVC_REMOTE)),-r "$(DVC_REMOTE)")
 require-model-release = $(if $(strip $(MODEL_RELEASE)),,$(error Usage: make $@ MODEL_RELEASE=<version>))
 .PHONY: help install pull push download prepare add-model push-model pull-model prepare-model switch-model lint test up down verify-dvc clean clean-preview
+.PHONY: k8s-start k8s-stop k8s-deploy k8s-status k8s-logs k8s-argocd-install k8s-gateway-install k8s-sync k8s-forward k8s-argocd-forward
 
 help:
 	@$(info Usage: make [target])
@@ -41,6 +51,19 @@ help:
 	@$(info   down           Stop the selected stack)
 	@$(info   STACK=serving (default), mlflow, observability (includes serving), or all)
 	@$(info   Example: make up STACK=all)
+	@$(info )
+	@$(info Minikube and Kubernetes:)
+	@$(info   k8s-start           Start the Minikube profile)
+	@$(info   k8s-stop            Stop the Minikube profile)
+	@$(info   k8s-deploy          Bootstrap FastAPI and Streamlit from Docker Hub)
+	@$(info   k8s-argocd-install  Install Argo CD and register the serving apps)
+	@$(info   k8s-gateway-install Install NGINX Gateway Fabric and register busi-gateway)
+	@$(info   k8s-sync            Sync the apps in K8S_APPS from Git via Argo CD)
+	@$(info   k8s-status          Show serving deployments, pods and services)
+	@$(info   k8s-logs            Show recent logs from K8S_DEPLOYMENT=api or frontend)
+	@$(info   k8s-forward         Forward the NGINX Gateway to localhost:8081)
+	@$(info   k8s-argocd-forward  Forward Argo CD to localhost:8080)
+	@$(info   K8S_PROFILE=minikube selects both the profile and Kubernetes context)
 	@$(info )
 	@$(info Data integrity:)
 	@$(info   verify-dvc     Verify dataset and binary artifact recovery via local DVC storage)
@@ -104,6 +127,45 @@ up:
 
 down:
 	$(STACK_COMPOSE) down
+
+k8s-start:
+	minikube start -p "$(K8S_PROFILE)"
+
+k8s-stop:
+	minikube stop -p "$(K8S_PROFILE)"
+
+k8s-deploy:
+	$(KUBECTL) apply --server-side -k infra/k8s/registry
+	$(SERVING_KUBECTL) rollout status deployment/api deployment/frontend --timeout=300s
+
+k8s-argocd-install:
+	$(KUBECTL) apply --server-side -k infra/k8s/argocd
+	$(KUBECTL) wait --for=condition=Established crd/applications.argoproj.io crd/appprojects.argoproj.io --timeout=90s
+	$(KUBECTL) apply --server-side -f infra/k8s/argocd/application.yaml
+	$(ARGOCD_KUBECTL) wait --for=condition=Available deployment --all --timeout=300s
+	$(ARGOCD_KUBECTL) rollout status statefulset/argocd-application-controller --timeout=300s
+
+k8s-gateway-install:
+	$(KUBECTL) apply --server-side -k "https://github.com/nginx/nginx-gateway-fabric/config/crd/gateway-api/standard?ref=v$(NGINX_GATEWAY_VERSION)"
+	$(KUBECTL) wait --for=condition=Established crd/gatewayclasses.gateway.networking.k8s.io crd/gateways.gateway.networking.k8s.io crd/httproutes.gateway.networking.k8s.io --timeout=90s
+	helm upgrade --install ngf oci://ghcr.io/nginx/charts/nginx-gateway-fabric --version $(NGINX_GATEWAY_VERSION) --namespace nginx-gateway --create-namespace --kube-context "$(K8S_PROFILE)" -f infra/k8s/gateway/nginx-values.yaml --wait --timeout 5m
+	$(KUBECTL) apply --server-side -f infra/k8s/argocd/gateway.yaml
+
+k8s-sync:
+	$(ARGOCD) app sync $(K8S_APPS) --core --timeout 300
+
+k8s-status:
+	$(SERVING_KUBECTL) get deployments,pods,services
+
+k8s-logs:
+	$(SERVING_KUBECTL) logs "deployment/$(K8S_DEPLOYMENT)" --tail=100
+
+k8s-forward:
+	$(SERVING_KUBECTL) wait --for=condition=Programmed gateway/busi-web --timeout=180s
+	$(SERVING_KUBECTL) port-forward service/busi-web-nginx 8081:80
+
+k8s-argocd-forward:
+	$(ARGOCD_KUBECTL) port-forward service/argocd-server 8080:443
 
 verify-dvc:
 	$(RUN) python -m tests.verify_dvc

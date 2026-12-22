@@ -2,7 +2,7 @@ services:
   api:
     build:
       context: .
-      dockerfile: docker/serving/Dockerfile
+      dockerfile: infra/docker/serving/Dockerfile
     ports:
       - '127.0.0.1:${SERVING_PORT:-8000}:8000'
     environment:
@@ -24,7 +24,7 @@ services:
   frontend:
     build:
       context: .
-      dockerfile: docker/frontend/Dockerfile
+      dockerfile: infra/docker/frontend/Dockerfile
     ports:
       - '127.0.0.1:${STREAMLIT_PORT:-8501}:8501'
     environment:

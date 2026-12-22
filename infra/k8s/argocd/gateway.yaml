@@ -1,0 +1,33 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: busi-gateway
+  namespace: argocd
+spec:
+  sourceRepos:
+    - https://github.com/carbon77/breast-cancer-classification.git
+  destinations:
+    - namespace: busi-serving
+      server: https://kubernetes.default.svc
+  namespaceResourceWhitelist:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+    - group: gateway.nginx.org
+      kind: ClientSettingsPolicy
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: busi-gateway
+  namespace: argocd
+spec:
+  project: busi-gateway
+  source:
+    repoURL: https://github.com/carbon77/breast-cancer-classification.git
+    targetRevision: add-k8s
+    path: infra/k8s/gateway
+  destination:
+    namespace: busi-serving
+    server: https://kubernetes.default.svc

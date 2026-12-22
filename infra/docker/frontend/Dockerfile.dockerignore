@@ -1,0 +1,11 @@
+**
+!pyproject.toml
+!uv.lock
+!.python-version
+!frontend/
+!busi/
+**/__pycache__
+**/*.pyc
+**/.env
+**/.env.*
+**/.aws

@@ -1,0 +1,9 @@
+name: busi-all
+
+include:
+  - path: infra/compose.mlflow.yaml
+    project_directory: .
+  - path:
+      - infra/compose.serving.yaml
+      - infra/compose.observability.yaml
+    project_directory: .
