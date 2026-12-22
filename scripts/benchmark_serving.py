@@ -21,10 +21,9 @@ import httpx
 import numpy as np
 import onnxruntime
 import psutil
-from PIL import Image
-
 from busi_worker.inference import BusiPredictor
 from busi_worker.prepare_model import DEFAULT_CONFIG_PATH
+from PIL import Image
 
 
 def latency_ms(samples: list[float]) -> dict[str, float] | None:

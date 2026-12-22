@@ -9,9 +9,9 @@ from subprocess import STDOUT, Popen, TimeoutExpired
 from tempfile import TemporaryFile
 
 import httpx
+from busi_api.standalone import MAX_REQUEST_BYTES, UPLOAD_TOO_LARGE
 
 from busi import CLASSES
-from busi_api.standalone import MAX_REQUEST_BYTES, UPLOAD_TOO_LARGE
 from tests.fixture_model import FIXTURE_CONFIG, FIXTURE_VERSION, fixture_png
 
 

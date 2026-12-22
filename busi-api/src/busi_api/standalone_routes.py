@@ -2,21 +2,21 @@
 
 from typing import Annotated
 
+from busi_worker.classification import classify
 from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
 
-from busi_worker.classification import classify
+from busi.image_limits import (
+    INVALID_IMAGE,
+    MAX_REQUEST_BYTES,
+    UNSUPPORTED_IMAGE,
+    UPLOAD_TOO_LARGE,
+)
 from busi_api.metrics import PREDICT_PATH, metrics
 from busi_api.schemas import (
     HealthResponse,
     ImageErrorResponse,
     ModelInfoResponse,
     PredictionResponse,
-)
-from busi.image_limits import (
-    INVALID_IMAGE,
-    MAX_REQUEST_BYTES,
-    UNSUPPORTED_IMAGE,
-    UPLOAD_TOO_LARGE,
 )
 
 router = APIRouter()
@@ -101,4 +101,6 @@ def predict(
     ] = False,
 ) -> dict:
     """Принимает один PNG. Общий размер multipart-запроса ограничен 11 МиБ."""
-    return classify(file, include_heatmap, request.state.predictor, request.app.state.model_metrics)
+    return classify(
+        file, include_heatmap, request.state.predictor, request.app.state.model_metrics
+    )

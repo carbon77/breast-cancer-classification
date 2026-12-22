@@ -5,17 +5,17 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+from busi_worker.inference import BusiPredictor
+from busi_worker.metrics import ModelMetrics
+from busi_worker.prepare_model import DEFAULT_CONFIG_PATH
 from fastapi import FastAPI
 
-from busi_worker.inference import BusiPredictor
-from busi_api.metrics import ApiMetrics
-from busi_worker.metrics import ModelMetrics
-from busi_api.middleware import internal_server_error, log_request
-from busi_worker.prepare_model import DEFAULT_CONFIG_PATH
-from busi_api.standalone_routes import router
 from busi.image_limits import MAX_FILE_BYTES as MAX_FILE_BYTES
 from busi.image_limits import MAX_REQUEST_BYTES as MAX_REQUEST_BYTES
 from busi.image_limits import UPLOAD_TOO_LARGE as UPLOAD_TOO_LARGE
+from busi_api.metrics import ApiMetrics
+from busi_api.middleware import internal_server_error, log_request
+from busi_api.standalone_routes import router
 
 
 def create_app(config_path: Path | str | None = None) -> FastAPI:

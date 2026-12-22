@@ -14,7 +14,9 @@ def request_inference(content: bytes, *, include_heatmap: bool = False) -> dict:
     base_url = os.getenv("BUSI_API_URL") or "http://127.0.0.1:8000"
     result_url = f"/api/v1/results/{job_id}"
     try:
-        with httpx.Client(base_url=base_url, timeout=60 if include_heatmap else 10) as client:
+        with httpx.Client(
+            base_url=base_url, timeout=60 if include_heatmap else 10
+        ) as client:
             try:
                 response = client.post(
                     "/api/v1/predict",
@@ -34,9 +36,12 @@ def request_inference(content: bytes, *, include_heatmap: bool = False) -> dict:
         ) from error
 
     if response.status_code != 200:
-        raise ValueError(UPLOAD_ERRORS.get(
-            response.status_code, f"busi-api вернул ошибку HTTP {response.status_code}."
-        ))
+        raise ValueError(
+            UPLOAD_ERRORS.get(
+                response.status_code,
+                f"busi-api вернул ошибку HTTP {response.status_code}.",
+            )
+        )
     try:
         payload = response.json()
     except ValueError:

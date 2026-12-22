@@ -8,11 +8,16 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+from busi_api.standalone import (
+    MAX_FILE_BYTES,
+    MAX_REQUEST_BYTES,
+    UPLOAD_TOO_LARGE,
+    create_app,
+)
 from fastapi.testclient import TestClient
 from PIL import Image, PngImagePlugin
 from prometheus_client.parser import text_string_to_metric_families
 
-from busi_api.standalone import MAX_FILE_BYTES, MAX_REQUEST_BYTES, UPLOAD_TOO_LARGE, create_app
 from tests.fixture_model import (
     FIXTURE_CONFIG,
     FIXTURE_VERSION,
@@ -77,7 +82,9 @@ class PredictionTest(unittest.TestCase):
                 self.assertEqual(load_predictor.call_count, 1)
 
     def test_enforces_upload_limits(self):
-        with patch("busi_api.standalone.BusiPredictor", autospec=True) as load_predictor:
+        with patch(
+            "busi_api.standalone.BusiPredictor", autospec=True
+        ) as load_predictor:
             load_predictor.return_value.model_version = PREDICTION["model_version"]
             load_predictor.return_value.predict.return_value = PREDICTION
             with TestClient(create_app()) as client:
@@ -158,7 +165,9 @@ class PredictionTest(unittest.TestCase):
         idat_length = int.from_bytes(png[idat_offset - 4 : idat_offset], "big")
         bad_crc[idat_offset + 4 + idat_length] ^= 0xFF
 
-        with patch("busi_api.standalone.BusiPredictor", autospec=True) as load_predictor:
+        with patch(
+            "busi_api.standalone.BusiPredictor", autospec=True
+        ) as load_predictor:
             load_predictor.return_value.model_version = PREDICTION["model_version"]
             with TestClient(create_app()) as client:
                 for data, status in (
@@ -266,7 +275,9 @@ class PredictionTest(unittest.TestCase):
                 f"{PREDICT_URL}?include_heatmap=private", files=files
             )
             self.assertEqual(invalid_query.status_code, 422)
-            with patch("busi_worker.inference.preprocess_image", side_effect=RuntimeError):
+            with patch(
+                "busi_worker.inference.preprocess_image", side_effect=RuntimeError
+            ):
                 failed = client.post(PREDICT_URL, files=files)
             self.assertEqual(failed.status_code, 500)
             self.assertRegex(failed.headers["X-Request-ID"], r"^[0-9a-f]{32}$")

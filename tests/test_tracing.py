@@ -1,11 +1,15 @@
 """Проверка сквозных трасс без запущенного Tempo."""
 
 import json
-from types import SimpleNamespace
 from base64 import b64encode
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+from busi_api.metrics import PREDICT_PATH
+from busi_api.standalone import create_app
+from busi_worker.app import infer
+from busi_worker.inference import BusiPredictor
 from fastapi.testclient import TestClient
 from opentelemetry import trace
 from opentelemetry.sdk.resources import Resource
@@ -15,10 +19,6 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 
 from busi import telemetry
 from frontend.busi_ui import broker_client
-from busi_worker.app import infer
-from busi_worker.inference import BusiPredictor
-from busi_api.standalone import create_app
-from busi_api.metrics import PREDICT_PATH
 from tests.fixture_model import FIXTURE_CONFIG, fixture_png, grad_cam_config
 
 FILENAME = "private-scan.png"
@@ -75,15 +75,21 @@ def test_streamlit_propagates_trace_to_worker(exporter, monkeypatch, tmp_path):
     monkeypatch.setattr(broker_client, "exchange_prediction", deliver)
     png = fixture_png()
     predicted, _, version = broker_client.request_prediction(png)
-    method, _ = broker_client.request_heatmap(png, predicted_class=predicted, model_version=version)
+    method, _ = broker_client.request_heatmap(
+        png, predicted_class=predicted, model_version=version
+    )
     assert method == "grad-cam"
     assert len(set(jobs)) == 2
     spans = exporter.get_finished_spans()
     consumers = [span for span in spans if span.kind == trace.SpanKind.CONSUMER]
     assert len(consumers) == 2
     for consumer in consumers:
-        producer, = (span for span in spans if span.kind == trace.SpanKind.PRODUCER
-                     and span.context.trace_id == consumer.context.trace_id)
+        (producer,) = (
+            span
+            for span in spans
+            if span.kind == trace.SpanKind.PRODUCER
+            and span.context.trace_id == consumer.context.trace_id
+        )
         assert consumer.parent.span_id == producer.context.span_id
         assert consumer.resource.attributes["service.name"] == "busi-worker"
     assert_safe_spans(spans, png)

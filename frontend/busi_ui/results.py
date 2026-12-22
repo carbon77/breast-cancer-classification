@@ -16,7 +16,9 @@ def render_results(content, *, submitted, preview_area, page, infer) -> None:
         clear_prediction(page)
         try:
             with st.spinner("Снимок в обработке…"):
-                st.session_state[f"{page}.prediction"] = parse_prediction(infer(content))
+                st.session_state[f"{page}.prediction"] = parse_prediction(
+                    infer(content)
+                )
         except ValueError as error:
             st.error(str(error))
 
@@ -32,7 +34,9 @@ def render_results(content, *, submitted, preview_area, page, infer) -> None:
 
     # Строим карту по переключателю, чтобы сразу показать результат классификации.
     if st.toggle("Показать тепловую карту", key=f"{page}.show_heatmap"):
-        render_heatmap(content, predicted_class, model_version, preview_area, page, infer)
+        render_heatmap(
+            content, predicted_class, model_version, preview_area, page, infer
+        )
 
 
 def render_heatmap(

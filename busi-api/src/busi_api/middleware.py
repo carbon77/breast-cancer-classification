@@ -15,8 +15,8 @@ from opentelemetry.context import Context
 from pydantic import TypeAdapter, ValidationError
 
 from busi import telemetry
-from busi_api.metrics import PREDICT_PATH
 from busi.image_limits import UPLOAD_TOO_LARGE
+from busi_api.metrics import PREDICT_PATH
 
 request_logger = logging.getLogger("busi_api.requests")
 if not request_logger.handlers:

@@ -7,7 +7,11 @@ from fastapi import HTTPException, UploadFile
 from PIL import Image
 
 from busi.image_limits import (
-    INVALID_IMAGE, MAX_FILE_BYTES, MAX_IMAGE_PIXELS, UNSUPPORTED_IMAGE, UPLOAD_TOO_LARGE,
+    INVALID_IMAGE,
+    MAX_FILE_BYTES,
+    MAX_IMAGE_PIXELS,
+    UNSUPPORTED_IMAGE,
+    UPLOAD_TOO_LARGE,
 )
 
 

@@ -31,15 +31,21 @@ async def purge(pool):
 async def register(db, sender, job, digest):
     await db.execute(
         """DELETE FROM jobs WHERE sender=$1 AND id=$2
-           AND finished + interval '1 month' <= now()""", sender, job
+           AND finished + interval '1 month' <= now()""",
+        sender,
+        job,
     )
     await db.execute(
         """INSERT INTO jobs(sender,id,fingerprint) VALUES ($1,$2,$3)
-           ON CONFLICT DO NOTHING""", sender, job, digest
+           ON CONFLICT DO NOTHING""",
+        sender,
+        job,
+        digest,
     )
     row = await db.fetchrow(
         "SELECT fingerprint,attempts,status,payload FROM jobs WHERE sender=$1 AND id=$2",
-        sender, job,
+        sender,
+        job,
     )
     if row["fingerprint"] != digest:
         raise HTTPException(409, "Идентификатор уже используется для другого снимка.")
@@ -49,20 +55,27 @@ async def register(db, sender, job, digest):
 async def finish(db, sender, job, status, payload):
     await db.execute(
         """UPDATE jobs SET status=$3,payload=$4,finished=now()
-           WHERE sender=$1 AND id=$2""", sender, job, status, json.dumps(payload)
+           WHERE sender=$1 AND id=$2""",
+        sender,
+        job,
+        status,
+        json.dumps(payload),
     )
 
 
 async def get_result(pool, sender, job):
     return await pool.fetchrow(
         f"SELECT status,payload FROM jobs WHERE sender=$1 AND id=$2 AND {VISIBLE}",
-        sender, job,
+        sender,
+        job,
     )
 
 
 async def acquire_job_lock(db, sender, job):
     # The pool releases this session lock when the connection is returned.
-    await db.execute("SELECT pg_advisory_lock(hashtextextended($1,0))", sender + str(job))
+    await db.execute(
+        "SELECT pg_advisory_lock(hashtextextended($1,0))", sender + str(job)
+    )
 
 
 async def record_attempt(db, sender, job):

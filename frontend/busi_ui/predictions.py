@@ -4,7 +4,6 @@ from base64 import b64decode
 
 from .images import INVALID_IMAGE, UNSUPPORTED_IMAGE, UPLOAD_TOO_LARGE, decode_preview
 
-
 CLASS_LABELS = {
     "normal": "Норма",
     "benign": "Доброкачественный",

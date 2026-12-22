@@ -9,7 +9,9 @@ from busi_ui.results import clear_prediction, render_results
 def prediction_page(page, title, infer):
     st.title(title)
     if page == "http":
-        st.caption("Этот пример передаёт PNG через POST /api/v1/predict и получает результат от busi-api.")
+        st.caption(
+            "Этот пример передаёт PNG через POST /api/v1/predict и получает результат от busi-api."
+        )
     st.caption("Исследовательский прототип. Оценки модели без клинической калибровки.")
 
     upload_column, results_column = st.columns(2, gap="large")
@@ -41,24 +43,34 @@ def prediction_page(page, title, infer):
 
     with results_column:
         render_results(
-            content, submitted=submitted, preview_area=preview_area, page=page, infer=infer
+            content,
+            submitted=submitted,
+            preview_area=preview_area,
+            page=page,
+            infer=infer,
         )
 
 
 def kafka_page():
-    prediction_page("kafka", "Классификация УЗИ молочной железы", broker_client.request_inference)
+    prediction_page(
+        "kafka", "Классификация УЗИ молочной железы", broker_client.request_inference
+    )
 
 
 def api_page():
-    prediction_page("http", "Обработка УЗИ через busi-api", http_client.request_inference)
+    prediction_page(
+        "http", "Обработка УЗИ через busi-api", http_client.request_inference
+    )
 
 
 def main():
     st.set_page_config(page_title="Классификация УЗИ", layout="wide")
-    st.navigation([
-        st.Page(kafka_page, title="Через Kafka", default=True),
-        st.Page(api_page, title="Через busi-api", url_path="api-demo"),
-    ]).run()
+    st.navigation(
+        [
+            st.Page(kafka_page, title="Через Kafka", default=True),
+            st.Page(api_page, title="Через busi-api", url_path="api-demo"),
+        ]
+    ).run()
 
 
 if __name__ == "__main__":

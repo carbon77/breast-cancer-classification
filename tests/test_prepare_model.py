@@ -7,6 +7,7 @@ from zipfile import ZipFile
 
 from busi_worker.inference import BusiPredictor
 from busi_worker.prepare_model import prepare_model
+
 from tests.fixture_model import FIXTURE_CONFIG
 
 

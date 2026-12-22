@@ -6,15 +6,22 @@ import os
 from contextlib import asynccontextmanager
 from uuid import UUID, uuid4
 
+from busi_messaging.broker import (
+    API_REPLIES,
+    JOBS,
+    publish_job,
+    receive_reply,
+    reply_reader,
+    resources,
+)
+from busi_messaging.database import fingerprint, get_model, get_result, register
 from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
 
 from busi import telemetry
-from busi_messaging.broker import API_REPLIES, JOBS, publish_job, receive_reply, reply_reader, resources
-from busi_messaging.database import fingerprint, get_model, get_result, register
+from busi.image_limits import MAX_FILE_BYTES, MAX_REQUEST_BYTES, UPLOAD_TOO_LARGE
 from busi_api.metrics import PREDICT_PATH, ApiMetrics, metrics
 from busi_api.middleware import internal_server_error, log_request
-from busi.image_limits import MAX_FILE_BYTES, MAX_REQUEST_BYTES, UPLOAD_TOO_LARGE
 
 
 @asynccontextmanager
@@ -53,13 +60,19 @@ async def result(job: UUID, request: Request):
     if row["status"]:
         return JSONResponse(json.loads(row["payload"]), status_code=row["status"])
     location = f"/api/v1/results/{job}"
-    return JSONResponse({"job_id": str(job), "status_url": location}, 202, {"Location": location})
+    return JSONResponse(
+        {"job_id": str(job), "status_url": location}, 202, {"Location": location}
+    )
 
 
 @app.post(PREDICT_PATH, max_body_size=MAX_REQUEST_BYTES)
 async def predict(request: Request, file: UploadFile, include_heatmap: bool = False):
     try:
-        job = UUID(request.headers["X-Job-ID"]) if "X-Job-ID" in request.headers else uuid4()
+        job = (
+            UUID(request.headers["X-Job-ID"])
+            if "X-Job-ID" in request.headers
+            else uuid4()
+        )
     except ValueError:
         raise HTTPException(422, "X-Job-ID должен быть UUID.") from None
     body = await file.read(MAX_FILE_BYTES + 1)
@@ -70,14 +83,20 @@ async def predict(request: Request, file: UploadFile, include_heatmap: bool = Fa
     telemetry.TRACE_CONTEXT.inject(headers)
     async with reply_reader(API_REPLIES) as reader:
         async with state.pool.acquire() as db, db.transaction():
-            row = await register(db, API_REPLIES, job, fingerprint(body, include_heatmap))
+            row = await register(
+                db, API_REPLIES, job, fingerprint(body, include_heatmap)
+            )
             if row["status"]:
-                return JSONResponse(json.loads(row["payload"]), status_code=row["status"])
+                return JSONResponse(
+                    json.loads(row["payload"]), status_code=row["status"]
+                )
             await publish_job(state.writer, body, job, API_REPLIES, headers)
-        timeout = float(os.getenv(
-            "HEATMAP_WAIT_SECONDS" if include_heatmap else "PREDICT_WAIT_SECONDS",
-            "55" if include_heatmap else "8",
-        ))
+        timeout = float(
+            os.getenv(
+                "HEATMAP_WAIT_SECONDS" if include_heatmap else "PREDICT_WAIT_SECONDS",
+                "55" if include_heatmap else "8",
+            )
+        )
         try:
             await asyncio.wait_for(receive_reply(reader, job), timeout)
         except TimeoutError:

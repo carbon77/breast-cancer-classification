@@ -21,15 +21,19 @@ def bootstrap_servers():
 
 def producer():
     return AIOKafkaProducer(
-        bootstrap_servers=bootstrap_servers(), enable_idempotence=True,
+        bootstrap_servers=bootstrap_servers(),
+        enable_idempotence=True,
         max_request_size=MAX_RECORD_BYTES,
     )
 
 
 def consumer(*topics, group_id=None):
     return AIOKafkaConsumer(
-        *topics, bootstrap_servers=bootstrap_servers(), group_id=group_id,
-        enable_auto_commit=False, auto_offset_reset="earliest",
+        *topics,
+        bootstrap_servers=bootstrap_servers(),
+        group_id=group_id,
+        enable_auto_commit=False,
+        auto_offset_reset="earliest",
         max_partition_fetch_bytes=MAX_RECORD_BYTES,
     )
 
@@ -52,8 +56,15 @@ async def resources():
 
 async def publish_job(writer, body, job, reply_topic, headers):
     fields = {"reply_to": reply_topic, **headers}
-    encoded = [(key, str(value).lower().encode() if isinstance(value, bool)
-                else str(value).encode()) for key, value in fields.items()]
+    encoded = [
+        (
+            key,
+            str(value).lower().encode()
+            if isinstance(value, bool)
+            else str(value).encode(),
+        )
+        for key, value in fields.items()
+    ]
     await writer.send_and_wait(JOBS, body, key=str(job).encode(), headers=encoded)
 
 
