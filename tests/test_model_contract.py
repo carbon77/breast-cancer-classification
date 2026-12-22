@@ -2,7 +2,7 @@ import numpy as np
 from PIL import Image
 
 from busi import CLASSES
-from serving.inference import BusiPredictor, preprocess_image
+from busi_worker.inference import BusiPredictor, preprocess_image
 from tests.fixture_model import FIXTURE_CONFIG, PIXELS
 
 

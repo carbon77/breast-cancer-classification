@@ -1,6 +1,6 @@
 import numpy as np
 
-from serving.heatmap import attention_rollout, grad_cam
+from busi_worker.heatmap import attention_rollout, grad_cam
 
 
 def test_grad_cam_uses_the_target_class_gradient_and_drops_negative_scores():

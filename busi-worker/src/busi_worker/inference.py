@@ -13,7 +13,7 @@ from opentelemetry.trace import Span
 from PIL import Image
 
 from busi import CLASSES, telemetry
-from serving.heatmap import prepare_heatmap, render_overlay
+from busi_worker.heatmap import prepare_heatmap, render_overlay
 
 logger = logging.getLogger(__name__)
 

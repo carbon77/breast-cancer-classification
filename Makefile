@@ -22,6 +22,7 @@ MODEL_ARCHIVE = exports/$(or $(strip $(MODEL_RELEASE)),busi-batch).zip
 DVC_REMOTE_OPTION = $(if $(strip $(DVC_REMOTE)),-r "$(DVC_REMOTE)")
 require-model-release = $(if $(strip $(MODEL_RELEASE)),,$(error Usage: make $@ MODEL_RELEASE=<version>))
 .PHONY: help install pull push download prepare add-model push-model pull-model prepare-model switch-model lint test up down verify-dvc clean clean-preview
+.PHONY: up-streamlit
 .PHONY: k8s-start k8s-stop k8s-deploy k8s-status k8s-logs k8s-argocd-install k8s-gateway-install k8s-sync k8s-forward k8s-argocd-forward
 
 help:
@@ -48,6 +49,7 @@ help:
 	@$(info )
 	@$(info Docker Compose:)
 	@$(info   up             Build and start the selected stack)
+	@$(info   up-streamlit   Start Streamlit, worker and their dependencies)
 	@$(info   down           Stop the selected stack)
 	@$(info   STACK=serving (default), mlflow, observability (includes serving), or all)
 	@$(info   Example: make up STACK=all)
@@ -106,7 +108,7 @@ pull-model:
 
 prepare-model:
 	$(RUN) dvc pull $(DVC_REMOTE_OPTION) "$(MODEL_ARCHIVE).dvc"
-	$(RUN) python -m serving.prepare_model "$(MODEL_ARCHIVE)" $(if $(strip $(MODEL_RELEASE)),--expected-version "$(MODEL_RELEASE)")
+	$(RUN) python -m busi_worker.prepare_model "$(MODEL_ARCHIVE)" $(if $(strip $(MODEL_RELEASE)),--expected-version "$(MODEL_RELEASE)")
 
 switch-model: private override export MODEL_CONFIG_PATH := /app/artifacts/local-inference/serving/config.json
 switch-model: private override export MODEL_PATH :=
@@ -124,6 +126,9 @@ test:
 
 up:
 	$(STACK_COMPOSE) up -d --build --wait
+
+up-streamlit:
+	$(SERVING_COMPOSE) up -d --build --wait frontend busi-worker
 
 down:
 	$(STACK_COMPOSE) down

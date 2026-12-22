@@ -1,11 +1,10 @@
 """Проверка сквозных трасс без запущенного Tempo."""
 
 import json
-import logging
+from types import SimpleNamespace
 from base64 import b64encode
 from unittest.mock import patch
 
-import httpx
 import pytest
 from fastapi.testclient import TestClient
 from opentelemetry import trace
@@ -15,9 +14,11 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from busi import telemetry
-from frontend.busi_ui.api_client import request_heatmap, request_prediction
-from serving.app import create_app
-from serving.metrics import PREDICT_PATH
+from frontend.busi_ui import broker_client
+from busi_worker.app import infer
+from busi_worker.inference import BusiPredictor
+from busi_api.standalone import create_app
+from busi_api.metrics import PREDICT_PATH
 from tests.fixture_model import FIXTURE_CONFIG, fixture_png, grad_cam_config
 
 FILENAME = "private-scan.png"
@@ -33,7 +34,7 @@ def exporter(monkeypatch):
         name: TracerProvider(
             resource=Resource({"service.name": name}), shutdown_on_exit=False
         )
-        for name in ("busi-frontend", "busi-api")
+        for name in ("busi-frontend", "busi-api", "busi-worker")
     }
     for provider in providers.values():
         provider.add_span_processor(SimpleSpanProcessor(exporter))
@@ -61,74 +62,30 @@ def assert_safe_spans(spans, png):
         assert private not in serialized
 
 
-def test_streamlit_and_api_share_a_trace_per_request(
-    exporter, monkeypatch, tmp_path, caplog
-):
+def test_streamlit_propagates_trace_to_worker(exporter, monkeypatch, tmp_path):
+    model = BusiPredictor(grad_cam_config(tmp_path))
+    jobs = []
+
+    async def deliver(content, headers, job_id):
+        jobs.append(job_id)
+        message = SimpleNamespace(body=content, headers=headers)
+        prediction = infer(model, message, headers["include_heatmap"])
+        return json.dumps({"status": 200, "result": prediction}).encode()
+
+    monkeypatch.setattr(broker_client, "exchange_prediction", deliver)
     png = fixture_png()
-    for name in ("busi_ui.requests", "serving.requests"):
-        monkeypatch.setattr(logging.getLogger(name), "handlers", [caplog.handler])
-    with TestClient(create_app(grad_cam_config(tmp_path))) as client:
-        monkeypatch.setattr(httpx, "post", client.post)
-        predicted_class, _, version = request_prediction(png, FILENAME)
-        method, _ = request_heatmap(
-            png, FILENAME, predicted_class=predicted_class, model_version=version
-        )
-        assert method == "grad-cam"
-        assert client.get("/health").status_code == 200
-        assert client.get("/metrics").status_code == 200
-
-    logs = [
-        json.loads(record.getMessage())
-        for record in caplog.records
-        if record.name in {"busi_ui.requests", "serving.requests"}
-    ]
-    assert len(logs) == 6
-    assert all("trace_id" not in log for log in logs if log["route"] != PREDICT_PATH)
+    predicted, _, version = broker_client.request_prediction(png)
+    method, _ = broker_client.request_heatmap(png, predicted_class=predicted, model_version=version)
+    assert method == "grad-cam"
+    assert len(set(jobs)) == 2
     spans = exporter.get_finished_spans()
-    trace_ids = {span.context.trace_id for span in spans}
-    assert len(trace_ids) == 2
-    for trace_id in trace_ids:
-        related = [span for span in spans if span.context.trace_id == trace_id]
-        (frontend,) = (span for span in related if span.kind == trace.SpanKind.CLIENT)
-        (server,) = (span for span in related if span.kind == trace.SpanKind.SERVER)
-        assert frontend.parent is None
-        assert server.parent.span_id == frontend.context.span_id
-        assert server.parent.is_remote
-        assert frontend.resource.attributes["service.name"] == "busi-frontend"
-        assert server.resource.attributes["service.name"] == "busi-api"
-        mode = server.attributes["busi.heatmap.mode"]
-        for span in (frontend, server):
-            assert span.attributes["http.route"] == PREDICT_PATH
-            assert span.attributes["http.response.status_code"] == 200
-            assert span.attributes["busi.heatmap.mode"] == mode
-        children = {
-            span.name: span for span in related if span not in (frontend, server)
-        }
-        expected = MODEL_SPANS
-        if mode == "true":
-            expected = expected | {"model.heatmap"}
-            for span in (frontend, server, children["model.heatmap"]):
-                assert span.attributes["busi.heatmap.available"] is True
-        else:
-            assert mode == "false"
-            assert "busi.heatmap.available" not in server.attributes
-        assert set(children) == expected
-        for child in children.values():
-            assert child.resource.attributes["service.name"] == "busi-api"
-            assert child.parent.span_id == server.context.span_id
-
-        matching = [
-            log
-            for log in logs
-            if log.get("trace_id") == trace.format_trace_id(trace_id)
-        ]
-        api_log, frontend_log = matching
-        assert api_log["request_id"] == frontend_log["request_id"]
-    assert {
-        span.attributes["busi.heatmap.mode"]
-        for span in spans
-        if span.kind == trace.SpanKind.SERVER
-    } == {"true", "false"}
+    consumers = [span for span in spans if span.kind == trace.SpanKind.CONSUMER]
+    assert len(consumers) == 2
+    for consumer in consumers:
+        producer, = (span for span in spans if span.kind == trace.SpanKind.PRODUCER
+                     and span.context.trace_id == consumer.context.trace_id)
+        assert consumer.parent.span_id == producer.context.span_id
+        assert consumer.resource.attributes["service.name"] == "busi-worker"
     assert_safe_spans(spans, png)
 
 

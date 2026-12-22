@@ -13,15 +13,90 @@ curl --fail-with-body -F 'file=@scan.png' http://127.0.0.1:8000/api/v1/predict
 make down
 ```
 
-`make up` открывает API на `127.0.0.1:8000` после успешной загрузки модели и запускает [интерфейс Streamlit](../frontend/README.md) на `127.0.0.1:8501`. Стек сервинга использует отдельный Compose-проект от MLflow. Если порт 8000 занят, задайте другой через `SERVING_PORT`, например `SERVING_PORT=18000 make up`.
+`make up` открывает API на `127.0.0.1:8000` и запускает [интерфейс Streamlit](../frontend/README.md) на `127.0.0.1:8501`. Стек сервинга использует отдельный Compose-проект от MLflow. Если порт 8000 занят, задайте другой через `SERVING_PORT`, например `SERVING_PORT=18000 make up`.
 
-## Запуск Uvicorn в WSL
+## Очередь заданий
+
+В Compose `busi-api` принимает HTTP-запросы от внешних интеграций. Streamlit самостоятельно отправляет задания в тот же топик Kafka и получает ответы в собственном топике. Только `busi-worker` загружает модель.
+[HTTP API](../busi-api/) и [воркер](../busi-worker/) — отдельные Python-проекты. У каждого собственные зависимости, `uv.lock`, Dockerfile и точка входа FastAPI. Модель, препроцессинг, постпроцессинг и тепловые карты находятся в `busi-worker/src/busi_worker/`. Оба сервиса используют [busi-messaging](../busi-messaging/) для работы с очередями и хранилищем результатов.
+
+Для запуска отдельных процессов из корня репозитория задайте `KAFKA_BOOTSTRAP_SERVERS` и `DATABASE_URL`, доступные с хоста. Воркер также принимает `MODEL_CONFIG_PATH` с путём к конфигурации модели.
+
+```sh
+uv run --project busi-api --locked uvicorn busi_api.app:app --port 8000
+uv run --project busi-worker --locked uvicorn busi_worker.app:app --port 8001
+```
+
+Чтобы поднять две реплики, выполните из корня:
+
+```sh
+docker compose --project-directory . -p busi-serving -f infra/compose.serving.yaml up -d --build --scale busi-worker=2
+```
+
+API ждёт готовый прогноз до `PREDICT_WAIT_SECONDS` (8 секунд) или
+`HEATMAP_WAIT_SECONDS` (55 секунд). Ответ `202` содержит адрес в `Location`
+и поле `status_url`. GET по этому адресу возвращает `202` во время обработки,
+готовый прогноз или окончательную ошибку. Чтобы пережить потерю HTTP-ответа,
+клиент может создать случайный UUID перед загрузкой и передать его в
+`X-Job-ID`. Тогда результат доступен по `/api/v1/results/{UUID}`.
+Этот идентификатор даёт доступ к результату. HTTP-клиент может создать его отдельно от идентификатора журнала запросов.
+
+### Контракт Kafka
+
+Compose поднимает один узел Apache Kafka в режиме KRaft с ролями брокера и контроллера.
+Контейнеры подключаются к `kafka:29092`, клиенты на хосте — к `localhost:9092`
+(порт задаёт `BUSI_KAFKA_PORT`). Для локальных клиентов адрес переопределяет
+`KAFKA_BOOTSTRAP_SERVERS`.
+
+Сервис `kafka-init` создаёт топик `busi.jobs` с шестью партициями и два
+однопартиционных топика ответов — `busi.reply.api` и `busi.reply.streamlit`.
+Внешнему отправителю нужен собственный заранее созданный топик `busi.reply.<имя>`.
+До отправки запомните конечный offset партиции 0 своего топика ответов.
+
+| Поле записи в `busi.jobs` | Значение |
+| --- | --- |
+| Ключ | Строковый UUID задания в UTF-8 |
+| Значение | Байты исходного PNG, до 10 МиБ |
+| Заголовок `reply_to` | Имя топика отправителя в UTF-8 |
+| Заголовок `include_heatmap` | `true` или `false` в UTF-8, по умолчанию `false` |
+
+Читайте ответы начиная с сохранённого offset и сопоставляйте запись по UUID.
+Значение ответа — JSON с полями `status` и `result`. Воркеры входят в группу
+`busi-workers`. Каждый воркер фиксирует следующий offset после сохранения
+итога в PostgreSQL и подтверждения публикации ответа. При повторной доставке
+используется сохранённый результат. Отправитель может получить дубликат ответа.
+Результаты хранятся в PostgreSQL месяц. Для записей в топиках Compose задаёт
+срок хранения одни сутки. Перед переключением со старого брокера дождитесь
+обработки накопленных заданий: их автоматический перенос не предусмотрен.
+
+Prometheus получает от `kafka-exporter` отставание группы воркеров и позиции
+партиций. Сами воркеры публикуют число попыток и количество завершённых заданий
+по исходу (`busi_worker_attempts_total`, `busi_worker_jobs_total`).
+
+## Миграции PostgreSQL
+
+Compose запускает одноразовый сервис `migrate` с dbmate перед API и воркерами.
+Версии хранятся в таблице `schema_migrations`. Начальная SQL-миграция
+создаёт новую схему или принимает существующие таблицы, сохраняя результаты.
+
+Для следующего изменения добавьте файл `<timestamp>_<name>.sql` в
+[`busi-messaging/migrations`](../busi-messaging/migrations/) с секциями
+`-- migrate:up` и `-- migrate:down`. Опубликованные миграции сохраняйте без изменений.
+Для запуска вне Compose укажите `DATABASE_URL` и выполните из корня:
+
+```sh
+dbmate --migrations-dir busi-messaging/migrations --no-dump-schema up
+```
+
+Откат начальной миграции удаляет таблицы заданий и метаданных модели.
+
+## Автономный запуск модели в WSL
 
 Команды запускаются из корня проекта.
 
 ```bash
 make prepare-model
-uv run --locked uvicorn serving.app:app --no-access-log
+uv run --locked uvicorn busi_api.standalone:app --no-access-log
 ```
 
 Команда `make prepare-model` восстанавливает `exports/busi-batch.zip` через DVC и извлекает из него конфигурацию, манифест и ONNX в `artifacts/local-inference/serving/`. Для скачивания используйте [настройки доступа к DVC](../README.md#dvc). Архив содержит модель-кандидат, выбранную по validation.
@@ -55,7 +130,7 @@ curl --fail-with-body -F 'file=@scan.png' 'http://127.0.0.1:8000/api/v1/predict?
 
 ## Проверка сервиса
 
-`GET /health` отвечает после загрузки модели и пробного предсказания. `GET /model-info` выводит метаданные загруженной версии, классы и признак `heatmap_available`. `GET /metrics` отдаёт метрики в формате Prometheus. В запросе можно передать UUID через `X-Request-ID`. API возвращает этот идентификатор или создаёт свой и добавляет его в JSON-лог вместе с маршрутом, статусом и длительностью.
+В Compose `GET /health` у API проверяет доступность хранилища и соединение с брокером. Воркер начинает обслуживать служебные HTTP-запросы после загрузки модели и подключения потребителя. `GET /model-info` выводит метаданные загруженной версии, классы и признак `heatmap_available`. `GET /metrics` отдаёт метрики в формате Prometheus. В запросе можно передать UUID через `X-Request-ID`. API возвращает этот идентификатор или создаёт свой и добавляет его в JSON-лог вместе с маршрутом, статусом и длительностью.
 
 [Запуск и проверка стека мониторинга](../docs/observability-plan.md#как-проверить)
 
@@ -102,7 +177,7 @@ make switch-model MODEL_RELEASE=VERSION
 Сохраните ZIP действующей версии для отката. Подготовьте новый экспорт на хосте, пока текущий API обслуживает запросы.
 
 ```bash
-uv run --locked python -m serving.prepare_model /path/to/new-export.zip
+uv run --locked python -m busi_worker.prepare_model /path/to/new-export.zip
 ```
 
 Для нестандартного пути конфигурации передайте `--config-path`. Команда проверяет манифест, SHA‑256 и пробное предсказание, затем публикует папку версии и атомарно заменяет конфигурацию. Опубликованная версия допускает повторную установку того же артефакта. Если веса или манифест изменились, экспортируйте их под новым идентификатором версии.
@@ -110,19 +185,19 @@ uv run --locked python -m serving.prepare_model /path/to/new-export.zip
 Если при запуске заданы `MODEL_PATH` и `MODEL_VERSION`, обновите их для новой версии или уберите переопределения. Для Compose пересоздайте экземпляр API и выполните проверку. При локальном запуске перезапустите Uvicorn с обновлённым окружением.
 
 ```bash
-docker compose --project-directory . -p busi-serving -f infra/compose.serving.yaml up -d --force-recreate --wait api
+docker compose --project-directory . -p busi-serving -f infra/compose.serving.yaml up -d --force-recreate --wait busi-worker
 curl --fail http://127.0.0.1:8000/health
 curl --fail http://127.0.0.1:8000/model-info
 curl --fail-with-body -F 'file=@scan.png;type=image/png' http://127.0.0.1:8000/api/v1/predict
 ```
 
-Сверьте `model_version` в двух последних ответах с выбранным экспортом. Если проверка не прошла, выполните `serving.prepare_model` с предыдущим ZIP, восстановите прежние значения переменных и повторите перезапуск и проверки.
+Сверьте `model_version` в двух последних ответах с выбранным экспортом. Если проверка не прошла, выполните `busi_worker.prepare_model` с предыдущим ZIP, восстановите прежние значения переменных и повторите перезапуск и проверки.
 
 Для локальной проверки артефакта можно напрямую вызвать `BusiPredictor`. Он проверяет манифест и SHA-256 файла ONNX и выполняет пробное предсказание в ONNX Runtime на CPU.
 
 ```python
 from PIL import Image
-from serving.inference import BusiPredictor
+from busi_worker.inference import BusiPredictor
 
 predictor = BusiPredictor("artifacts/local-inference/serving/config.json")
 with Image.open("scan.png") as image:

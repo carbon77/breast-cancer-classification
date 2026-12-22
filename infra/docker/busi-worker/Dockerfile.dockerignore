@@ -1,0 +1,15 @@
+**
+!busi/
+!busi/*.py
+!busi/pyproject.toml
+!busi-worker/
+!busi-worker/pyproject.toml
+!busi-worker/uv.lock
+!busi-worker/src/
+!busi-worker/src/**
+**/__pycache__/
+!busi-messaging/
+!busi-messaging/pyproject.toml
+!busi-messaging/src/
+!busi-messaging/src/**
+**/__pycache__/

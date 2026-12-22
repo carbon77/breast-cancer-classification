@@ -1,12 +1,111 @@
+x-connections: &connections
+  KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+  DATABASE_URL: postgresql://busi:${BUSI_DB_PASSWORD:-busi}@results-db/busi
+
+x-dependencies: &dependencies
+  migrate:
+    condition: service_completed_successfully
+  kafka-init:
+    condition: service_completed_successfully
+  results-db:
+    condition: service_healthy
+
 services:
-  api:
+  kafka:
+    image: apache/kafka:4.4.0
+    environment:
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_LISTENERS: INTERNAL://:29092,EXTERNAL://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,EXTERNAL://localhost:${BUSI_KAFKA_PORT:-9092}
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_MESSAGE_MAX_BYTES: 17825792
+      KAFKA_REPLICA_FETCH_MAX_BYTES: 17825792
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    ports:
+      - '127.0.0.1:${BUSI_KAFKA_PORT:-9092}:9092'
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: [CMD, /opt/kafka/bin/kafka-topics.sh, --bootstrap-server, kafka:29092, --list]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+
+  kafka-init:
+    image: apache/kafka:4.4.0
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        create_topic() {
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --replication-factor 1 --topic "$$1" --partitions "$$2" --config retention.ms=86400000
+        }
+        create_topic busi.jobs 6
+        create_topic busi.reply.api 1
+        create_topic busi.reply.streamlit 1
+
+  results-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: busi
+      POSTGRES_PASSWORD: ${BUSI_DB_PASSWORD:-busi}
+      POSTGRES_DB: busi
+    volumes:
+      - results-data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD, pg_isready, -U, busi, -d, busi]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+  migrate:
+    image: ghcr.io/amacneil/dbmate:2
+    command: ["--migrations-dir", "/migrations", "--no-dump-schema", "up"]
+    environment:
+      DATABASE_URL: postgresql://busi:${BUSI_DB_PASSWORD:-busi}@results-db/busi?sslmode=disable
+    volumes:
+      - ./busi-messaging/migrations:/migrations:ro
+    depends_on:
+      results-db:
+        condition: service_healthy
+
+  busi-api:
     build:
       context: .
-      dockerfile: infra/docker/serving/Dockerfile
+      dockerfile: infra/docker/busi-api/Dockerfile
+    environment:
+      <<: *connections
+      PREDICT_WAIT_SECONDS: ${PREDICT_WAIT_SECONDS:-8}
+      HEATMAP_WAIT_SECONDS: ${HEATMAP_WAIT_SECONDS:-55}
     ports:
       - '127.0.0.1:${SERVING_PORT:-8000}:8000'
+    depends_on: *dependencies
+    networks:
+      default:
+        aliases: [api]
+    healthcheck:
+      test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=4).close()"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+  busi-worker:
+    build:
+      context: .
+      dockerfile: infra/docker/busi-worker/Dockerfile
+    depends_on: *dependencies
     environment:
-      MODEL_CONFIG_PATH: ${MODEL_CONFIG_PATH:-}
+      <<: *connections
+      MODEL_CONFIG_PATH: ${MODEL_CONFIG_PATH:-/app/artifacts/local-inference/serving/config.json}
       MODEL_PATH: ${MODEL_PATH:-}
       MODEL_VERSION: ${MODEL_VERSION:-}
     volumes:
@@ -28,12 +127,17 @@ services:
     ports:
       - '127.0.0.1:${STREAMLIT_PORT:-8501}:8501'
     environment:
-      BUSI_API_URL: http://api:8000
+      BUSI_API_URL: http://busi-api:8000
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
     depends_on:
-      api:
-        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
     healthcheck:
       test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8501/_stcore/health', timeout=4).close()"]
       interval: 3s
       timeout: 5s
       retries: 20
+
+volumes:
+  kafka-data:
+  results-data:

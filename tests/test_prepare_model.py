@@ -5,8 +5,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
-from serving.inference import BusiPredictor
-from serving.prepare_model import prepare_model
+from busi_worker.inference import BusiPredictor
+from busi_worker.prepare_model import prepare_model
 from tests.fixture_model import FIXTURE_CONFIG
 
 

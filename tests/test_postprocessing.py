@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from busi import CLASSES
-from serving.inference import postprocess_logits
+from busi_worker.inference import postprocess_logits
 
 
 def test_postprocessing_maps_class_and_normalizes_probabilities():

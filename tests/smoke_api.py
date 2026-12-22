@@ -11,7 +11,7 @@ from tempfile import TemporaryFile
 import httpx
 
 from busi import CLASSES
-from serving.app import MAX_REQUEST_BYTES, UPLOAD_TOO_LARGE
+from busi_api.standalone import MAX_REQUEST_BYTES, UPLOAD_TOO_LARGE
 from tests.fixture_model import FIXTURE_CONFIG, FIXTURE_VERSION, fixture_png
 
 
@@ -61,7 +61,7 @@ def main() -> None:
         sys.executable,
         "-m",
         "uvicorn",
-        "serving.app:app",
+        "busi_api.standalone:app",
         "--host",
         "127.0.0.1",
         "--port",

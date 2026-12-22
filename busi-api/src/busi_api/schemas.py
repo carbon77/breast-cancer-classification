@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
-from serving.heatmap import HeatmapMethod
+from busi_worker.heatmap import HeatmapMethod
 
 Probability = Annotated[float, Field(ge=0, le=1)]
 

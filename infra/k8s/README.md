@@ -66,7 +66,7 @@ curl --fail-with-body -F 'file=@scan.png;type=image/png' http://127.0.0.1:8081/a
 
 ```sh
 minikube start -p minikube
-docker build --target kubernetes --build-context serving-model=artifacts/local-inference/serving -f infra/docker/serving/Dockerfile -t busi-api:local .
+docker build --target kubernetes --build-context serving-model=artifacts/local-inference/serving -f infra/docker/busi-api/Dockerfile -t busi-api:local .
 docker build -f infra/docker/frontend/Dockerfile -t busi-frontend:local .
 minikube -p minikube image load --overwrite busi-api:local
 minikube -p minikube image load --overwrite busi-frontend:local

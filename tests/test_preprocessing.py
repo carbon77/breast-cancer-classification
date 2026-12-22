@@ -1,7 +1,7 @@
 import numpy as np
 from PIL import Image
 
-from serving.inference import preprocess_image
+from busi_worker.inference import preprocess_image
 
 
 def test_preprocessing_converts_grayscale_resizes_and_normalizes():

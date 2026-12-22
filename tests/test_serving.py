@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from PIL import Image, PngImagePlugin
 from prometheus_client.parser import text_string_to_metric_families
 
-from serving.app import MAX_FILE_BYTES, MAX_REQUEST_BYTES, UPLOAD_TOO_LARGE, create_app
+from busi_api.standalone import MAX_FILE_BYTES, MAX_REQUEST_BYTES, UPLOAD_TOO_LARGE, create_app
 from tests.fixture_model import (
     FIXTURE_CONFIG,
     FIXTURE_VERSION,
@@ -57,7 +57,7 @@ class PredictionTest(unittest.TestCase):
         config_path = Path("model-config.json")
         with (
             patch.dict(os.environ, {"MODEL_PATH": "", "MODEL_VERSION": ""}),
-            patch("serving.app.BusiPredictor", autospec=True) as load_predictor,
+            patch("busi_api.standalone.BusiPredictor", autospec=True) as load_predictor,
         ):
             predictor = load_predictor.return_value
             predictor.model_version = PREDICTION["model_version"]
@@ -77,7 +77,7 @@ class PredictionTest(unittest.TestCase):
                 self.assertEqual(load_predictor.call_count, 1)
 
     def test_enforces_upload_limits(self):
-        with patch("serving.app.BusiPredictor", autospec=True) as load_predictor:
+        with patch("busi_api.standalone.BusiPredictor", autospec=True) as load_predictor:
             load_predictor.return_value.model_version = PREDICTION["model_version"]
             load_predictor.return_value.predict.return_value = PREDICTION
             with TestClient(create_app()) as client:
@@ -158,7 +158,7 @@ class PredictionTest(unittest.TestCase):
         idat_length = int.from_bytes(png[idat_offset - 4 : idat_offset], "big")
         bad_crc[idat_offset + 4 + idat_length] ^= 0xFF
 
-        with patch("serving.app.BusiPredictor", autospec=True) as load_predictor:
+        with patch("busi_api.standalone.BusiPredictor", autospec=True) as load_predictor:
             load_predictor.return_value.model_version = PREDICTION["model_version"]
             with TestClient(create_app()) as client:
                 for data, status in (
@@ -191,7 +191,7 @@ class PredictionTest(unittest.TestCase):
                     "MODEL_VERSION": "",
                 },
             ),
-            self.assertLogs("serving.requests", level="INFO") as captured,
+            self.assertLogs("busi_api.requests", level="INFO") as captured,
             TestClient(create_app()) as client,
         ):
             health = client.get("/health")
@@ -266,7 +266,7 @@ class PredictionTest(unittest.TestCase):
                 f"{PREDICT_URL}?include_heatmap=private", files=files
             )
             self.assertEqual(invalid_query.status_code, 422)
-            with patch("serving.inference.preprocess_image", side_effect=RuntimeError):
+            with patch("busi_worker.inference.preprocess_image", side_effect=RuntimeError):
                 failed = client.post(PREDICT_URL, files=files)
             self.assertEqual(failed.status_code, 500)
             self.assertRegex(failed.headers["X-Request-ID"], r"^[0-9a-f]{32}$")
@@ -346,8 +346,8 @@ class PredictionTest(unittest.TestCase):
         with (
             TemporaryDirectory() as directory,
             TestClient(create_app(grad_cam_config(Path(directory)))) as client,
-            patch("serving.inference.render_overlay", side_effect=ValueError),
-            self.assertLogs("serving.inference", level="ERROR"),
+            patch("busi_worker.inference.render_overlay", side_effect=ValueError),
+            self.assertLogs("busi_worker.inference", level="ERROR"),
         ):
             plain = client.post(PREDICT_URL, files=files)
             explained = client.post(

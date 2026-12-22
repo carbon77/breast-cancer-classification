@@ -8,12 +8,9 @@ from shutil import copyfileobj
 from tempfile import TemporaryDirectory
 from zipfile import BadZipFile, ZipFile
 
-from serving.inference import BusiPredictor
+from busi_worker.inference import BusiPredictor
 
-DEFAULT_CONFIG_PATH = (
-    Path(__file__).resolve().parents[1]
-    / "artifacts/local-inference/serving/config.json"
-)
+DEFAULT_CONFIG_PATH = Path("artifacts/local-inference/serving/config.json").resolve()
 
 
 def relative_path(value: str) -> PurePosixPath:
