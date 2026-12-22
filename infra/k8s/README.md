@@ -1,6 +1,6 @@
 # FastAPI и Streamlit в Minikube
 
-Команды выполняются из корня репозитория. Понадобятся Minikube и `kubectl`. В примерах профиль и контекст называются `minikube`. Для другого профиля замените это имя в параметрах `-p` и `--context`.
+Команды выполняются из корня репозитория. Понадобятся GNU Make, Minikube и `kubectl`, а для NGINX Gateway ещё и Helm. По умолчанию профиль Minikube и контекст Kubernetes называются `minikube`. Для другого профиля передайте `K8S_PROFILE=<имя>` команде `make` и подставьте это имя в параметрах `-p` и `--context` прямых команд.
 
 ## Запуск из Docker Hub
 
@@ -9,28 +9,29 @@
 Для доступа к приватному репозиторию нужен локальный файл `infra/k8s/registry/.env.registry` с Docker config JSON и токеном на чтение. Kustomize создаёт из него Secret `busi-registry` для обоих Deployment.
 
 ```sh
-minikube start -p minikube
-kubectl --context minikube apply --server-side -k infra/k8s/registry
-kubectl --context minikube -n busi-serving rollout status deployment/api --timeout=300s
-kubectl --context minikube -n busi-serving rollout status deployment/frontend --timeout=300s
+make k8s-start
+make k8s-deploy
 ```
 
-При пересоздании Minikube повторите эти команды. Если срок токена истёк, обновите локальный `.env.registry` перед применением манифестов.
+`make k8s-deploy` создаёт Secret из локального файла, применяет манифесты и ждёт запуска обоих сервисов. Используйте эту команду при первичной настройке или пересоздании Minikube. После настройки Argo CD обновляйте приложения через `make k8s-sync`. Если срок токена истёк, обновите локальный `.env.registry` перед применением манифестов.
+
+| Deployment | CPU request | CPU limit | Memory request | Memory limit |
+| --- | ---: | ---: | ---: | ---: |
+| FastAPI (`api`) | `500m` | `2` | `512Mi` | `1536Mi` |
+| Streamlit (`frontend`) | `100m` | `1` | `256Mi` | `512Mi` |
+
+`make k8s-status` показывает Deployment, Pod и Service. Логи можно посмотреть через `make k8s-logs` для FastAPI и `make k8s-logs K8S_DEPLOYMENT=frontend` для Streamlit. Команда `make k8s-stop` останавливает профиль Minikube.
 
 ## Восстановление Argo CD
 
 Сначала запустите сервисы [из Docker Hub](#запуск-из-docker-hub), чтобы создать общий ConfigMap и Secret `busi-registry`. Затем установите Argo CD v3.6.7 и зарегистрируйте приложения.
 
 ```sh
-kubectl --context minikube apply --server-side -k infra/k8s/argocd
-kubectl --context minikube wait --for=condition=Established crd/applications.argoproj.io crd/appprojects.argoproj.io --timeout=90s
-kubectl --context minikube apply --server-side -f infra/k8s/argocd/application.yaml
-kubectl --context minikube -n argocd wait --for=condition=Available deployment --all --timeout=300s
-kubectl --context minikube -n argocd rollout status statefulset/argocd-application-controller --timeout=300s
-kubectl --context minikube -n argocd port-forward service/argocd-server 8080:443
+make k8s-argocd-install
+make k8s-sync K8S_APPS="fastapi streamlit"
 ```
 
-Откройте [Argo CD](https://localhost:8080) и войдите как `admin`. Начальный пароль хранится в Secret `argocd-initial-admin-secret`. Выполните **Sync** отдельно для `fastapi` и `streamlit` и проверьте, что оба приложения показаны как `Synced` и `Healthy`. [Документация по первому входу](https://argo-cd.readthedocs.io/en/release-3.6/getting_started/#4-log-in-using-the-cli)
+Запустите `make k8s-argocd-forward` в отдельном терминале, откройте [Argo CD](https://localhost:8080) и войдите как `admin`. Начальный пароль хранится в Secret `argocd-initial-admin-secret`. Проверьте, что `fastapi` и `streamlit` имеют статусы `Synced` и `Healthy`. [Документация по первому входу](https://argo-cd.readthedocs.io/en/release-3.6/getting_started/#4-log-in-using-the-cli)
 
 Argo CD читает `infra/k8s/docker-hub/api` для `fastapi` и `infra/k8s/docker-hub/frontend` для `streamlit`. В каждом приложении видны Deployment, Service и ReplicaSet, созданные Deployment. Через `fastapi` также синхронизируются общий Namespace `busi-serving` и ConfigMap `busi-serving-config`.
 
@@ -41,20 +42,13 @@ Secret `busi-registry` создаётся из локального файла �
 После запуска приложения и Argo CD установите Gateway API и NGINX Gateway Fabric 2.4.2 через Helm. Gateway использует внутренний Service `ClusterIP`. Префикс `/api` направляется в `api:8000` с сохранением пути запроса. Маршрут `/` обслуживает Streamlit через `frontend:8501`. NGINX принимает тело запроса до 11 МиБ, чтобы через него можно было загрузить PNG размером до 10 МиБ.
 
 ```sh
-kubectl --context minikube apply --server-side -k "https://github.com/nginx/nginx-gateway-fabric/config/crd/gateway-api/standard?ref=v2.4.2"
-kubectl --context minikube wait --for=condition=Established crd/gatewayclasses.gateway.networking.k8s.io crd/gateways.gateway.networking.k8s.io crd/httproutes.gateway.networking.k8s.io --timeout=90s
-helm upgrade --install ngf oci://ghcr.io/nginx/charts/nginx-gateway-fabric --version 2.4.2 --namespace nginx-gateway --create-namespace --kube-context minikube -f infra/k8s/gateway/nginx-values.yaml --wait --timeout 5m
-kubectl --context minikube apply --server-side -f infra/k8s/argocd/gateway.yaml
+make k8s-gateway-install
+make k8s-sync
 ```
 
-В Argo CD выполните **Sync** для `busi-gateway`. В его дереве появятся Gateway `busi-web` и маршруты `fastapi` и `streamlit`. После слияния PR укажите `master` в `spec.source.targetRevision` приложения `busi-gateway`.
+По умолчанию `make k8s-sync` синхронизирует `fastapi`, `streamlit` и `busi-gateway`. В дереве `busi-gateway` появятся Gateway `busi-web` и маршруты `fastapi` и `streamlit`. После слияния PR укажите `master` в `spec.source.targetRevision` приложения `busi-gateway`.
 
-```sh
-kubectl --context minikube -n busi-serving wait --for=condition=Programmed gateway/busi-web --timeout=180s
-kubectl --context minikube -n busi-serving port-forward service/busi-web-nginx 8081:80
-```
-
-Откройте [Streamlit через Gateway](http://127.0.0.1:8081).
+Запустите `make k8s-forward` в отдельном терминале и откройте [Streamlit через Gateway](http://127.0.0.1:8081).
 
 Чтобы отправить PNG из браузера, откройте [Swagger UI](http://127.0.0.1:8081/api/docs), выберите `POST /api/v1/predict`, нажмите **Try it out**, загрузите файл и нажмите **Execute**. Swagger UI загружает схему с [того же Gateway](http://127.0.0.1:8081/openapi.json).
 

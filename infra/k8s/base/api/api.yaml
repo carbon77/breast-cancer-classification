@@ -17,6 +17,13 @@ spec:
         - name: api
           image: busi-api:local
           imagePullPolicy: IfNotPresent
+          resources:
+            requests:
+              cpu: 500m
+              memory: 512Mi
+            limits:
+              cpu: "2"
+              memory: 1536Mi
           ports:
             - name: http
               containerPort: 8000

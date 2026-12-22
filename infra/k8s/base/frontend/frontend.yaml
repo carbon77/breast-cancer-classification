@@ -17,6 +17,13 @@ spec:
         - name: frontend
           image: busi-frontend:local
           imagePullPolicy: IfNotPresent
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
           ports:
             - name: http
               containerPort: 8501
