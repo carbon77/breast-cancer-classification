@@ -36,6 +36,26 @@ Argo CD читает `infra/k8s/docker-hub/api` для `fastapi` и `infra/k8s/d
 
 Secret `busi-registry` создаётся из локального файла через `infra/k8s/registry` и отображается в `fastapi` как внешний ресурс. После слияния PR укажите `master` в `spec.source.targetRevision` обоих приложений.
 
+## Доступ к Streamlit через Gateway API
+
+После запуска приложения и Argo CD установите Gateway API и NGINX Gateway Fabric 2.4.2 через Helm. Gateway использует внутренний Service `ClusterIP`. Маршрут передаёт запросы с `/` в `frontend:8501`. NGINX принимает тело запроса до 11 МиБ, чтобы через него можно было загрузить PNG размером до 10 МиБ.
+
+```sh
+kubectl --context minikube apply --server-side -k "https://github.com/nginx/nginx-gateway-fabric/config/crd/gateway-api/standard?ref=v2.4.2"
+kubectl --context minikube wait --for=condition=Established crd/gatewayclasses.gateway.networking.k8s.io crd/gateways.gateway.networking.k8s.io crd/httproutes.gateway.networking.k8s.io --timeout=90s
+helm upgrade --install ngf oci://ghcr.io/nginx/charts/nginx-gateway-fabric --version 2.4.2 --namespace nginx-gateway --create-namespace --kube-context minikube -f infra/k8s/gateway/nginx-values.yaml --wait --timeout 5m
+kubectl --context minikube apply --server-side -f infra/k8s/argocd/gateway.yaml
+```
+
+В Argo CD выполните **Sync** для `busi-gateway`. В его дереве появятся Gateway `busi-web` и HTTPRoute `streamlit`. После слияния PR укажите `master` в `spec.source.targetRevision` приложения `busi-gateway`.
+
+```sh
+kubectl --context minikube -n busi-serving wait --for=condition=Programmed gateway/busi-web --timeout=180s
+kubectl --context minikube -n busi-serving port-forward service/busi-web-nginx 8081:80
+```
+
+Откройте [Streamlit через Gateway](http://127.0.0.1:8081).
+
 ## Запуск с локальными образами
 
 Для локальной сборки понадобится Docker с BuildKit.
