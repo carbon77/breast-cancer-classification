@@ -9,6 +9,27 @@ spec:
   rules:
     - matches:
         - path:
+            type: Exact
+            value: /api/docs
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplaceFullPath
+              replaceFullPath: /docs
+      backendRefs:
+        - name: api
+          port: 8000
+    - matches:
+        # FastAPI's Swagger UI loads the schema from this absolute path.
+        - path:
+            type: Exact
+            value: /openapi.json
+      backendRefs:
+        - name: api
+          port: 8000
+    - matches:
+        - path:
             type: PathPrefix
             value: /api
       backendRefs:

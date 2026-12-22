@@ -56,6 +56,8 @@ kubectl --context minikube -n busi-serving port-forward service/busi-web-nginx 8
 
 Откройте [Streamlit через Gateway](http://127.0.0.1:8081).
 
+Чтобы отправить PNG из браузера, откройте [Swagger UI](http://127.0.0.1:8081/api/docs), выберите `POST /api/v1/predict`, нажмите **Try it out**, загрузите файл и нажмите **Execute**. Swagger UI загружает схему с [того же Gateway](http://127.0.0.1:8081/openapi.json).
+
 В другом терминале можно отправить PNG напрямую в FastAPI.
 
 ```sh
