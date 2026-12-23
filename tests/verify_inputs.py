@@ -5,9 +5,8 @@ from pathlib import Path
 
 import pandas as pd
 import torch
+from busi_core.data.loading import loaders
 from torchvision.models import ResNet18_Weights, ViT_B_16_Weights
-
-from busi.loading import loaders
 
 if __name__ == "__main__":
     torch.set_num_threads(2)

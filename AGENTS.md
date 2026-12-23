@@ -6,9 +6,8 @@
 
 | Путь | Назначение |
 | --- | --- |
-| `busi/` | Подготовка BUSI, разбиения, загрузчики изображений, общие лимиты и телеметрия |
+| `busi-core/` | Подготовка BUSI, загрузчики, общие лимиты и телеметрия, Kafka, PostgreSQL, Triton и миграции |
 | `busi-api/` | HTTP API и ожидание результата задания |
-| `busi-messaging/` | Общий код Kafka, PostgreSQL, Triton и миграции |
 | `busi-worker/` | Обработка заданий, инференс и тепловые карты |
 | `frontend/` | Streamlit с путями через Kafka и HTTP |
 | `infra/` | Docker, Compose, Kubernetes, Triton и мониторинг |

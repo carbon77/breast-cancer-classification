@@ -3,10 +3,10 @@ import unittest
 from pathlib import Path
 
 import numpy as np
+from busi_core import CLASSES
+from busi_core.data.audit import audit, eligible_scans
+from busi_core.data.split import stratify
 from PIL import Image
-
-from busi import CLASSES
-from busi.prepare import audit, eligible_scans, stratify
 
 
 class AuditTest(unittest.TestCase):

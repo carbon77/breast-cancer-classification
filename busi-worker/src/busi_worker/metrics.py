@@ -1,3 +1,4 @@
+from busi_core import CLASSES
 from fastapi import Request, Response
 from prometheus_client import (
     CONTENT_TYPE_LATEST,
@@ -8,8 +9,6 @@ from prometheus_client import (
     ProcessCollector,
     generate_latest,
 )
-
-from busi import CLASSES
 
 LATENCY_BUCKETS = (0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10, 20, 40, 60)
 

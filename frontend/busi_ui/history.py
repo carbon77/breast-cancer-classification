@@ -1,7 +1,7 @@
 """Просмотр сохранённых прогнозов в Streamlit."""
 
 import streamlit as st
-from busi_messaging.broker import API_REPLIES, UI_REPLIES
+from busi_core.kafka.topics import API_REPLIES, UI_REPLIES
 
 from . import http_client
 from .predictions import CLASS_LABELS, HEATMAP_LABELS, parse_heatmap, parse_prediction

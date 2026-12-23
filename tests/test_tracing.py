@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+from busi_core import telemetry
 from busi_worker.app import infer
 from fastapi import HTTPException
 from opentelemetry import trace
@@ -14,7 +15,6 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
-from busi import telemetry
 from frontend.busi_ui import broker_client
 from tests.fixture_model import (
     FIXTURE_CONFIG,

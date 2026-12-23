@@ -16,23 +16,27 @@ from uuid import UUID
 from aiokafka import AIOKafkaProducer, ConsumerRecord
 from aiokafka.errors import KafkaError
 from asyncpg import Pool
-from busi_messaging.broker import JOBS, consumer, resources
-from busi_messaging.database import (
-    DatabaseConnection,
+from busi_core import telemetry
+from busi_core.db.connection import DatabaseConnection
+from busi_core.db.jobs import (
     acquire_job_lock,
     fingerprint,
     finish,
     record_attempt,
     register,
 )
-from busi_messaging.triton import ModelEntry, catalog, ensure_loaded, selected
+from busi_core.kafka.client import consumer
+from busi_core.kafka.topics import JOBS, WORKER_GROUP
+from busi_core.serving import resources
+from busi_core.triton.catalog import ModelEntry, adaptive_enabled, catalog
+from busi_core.triton.control import ensure_loaded, selected
 from fastapi import FastAPI, HTTPException, Request, UploadFile
 from opentelemetry import trace
-from prometheus_client import Counter
+from prometheus_client import Counter, Gauge
 
-from busi import telemetry
 from busi_worker.classification import classify
 from busi_worker.metrics import ModelMetrics, metrics
+from busi_worker.overload import LagPolicy, monitor
 from busi_worker.remote import PredictionResult, TritonPredictor
 
 model_metrics = ModelMetrics()
@@ -45,6 +49,18 @@ completed = Counter(
     ["outcome"],
     registry=model_metrics.registry,
 )
+group_lag_metric = Gauge(
+    "busi_worker_adaptive_lag",
+    "Total Kafka worker group lag observed by the adaptive model controller.",
+    registry=model_metrics.registry,
+)
+fallback_metric = Gauge(
+    "busi_worker_adaptive_fallback",
+    "Whether the adaptive model controller has enabled baseline (1 or 0).",
+    registry=model_metrics.registry,
+)
+group_lag_metric.set(float("nan"))
+fallback_metric.set(float("nan"))
 
 
 def infer(
@@ -155,14 +171,37 @@ async def process_record(
 
 
 async def consume_jobs(
-    pool: Pool, writer: AIOKafkaProducer, model: Mapping[str, ModelEntry]
+    pool: Pool,
+    writer: AIOKafkaProducer,
+    model: Mapping[str, ModelEntry],
+    policy: LagPolicy | None,
 ) -> None:
     while True:
         try:
-            async with consumer(JOBS, group_id="busi-workers") as reader:
-                async for record in reader:
-                    await process_record(pool, writer, model, record)
-                    await reader.commit()
+            async with consumer(JOBS, group_id=WORKER_GROUP) as reader:
+                controller = (
+                    asyncio.create_task(
+                        monitor(
+                            pool,
+                            reader,
+                            model,
+                            policy,
+                            group_lag_metric,
+                            fallback_metric,
+                        )
+                    )
+                    if policy is not None
+                    else None
+                )
+                try:
+                    async for record in reader:
+                        await process_record(pool, writer, model, record)
+                        await reader.commit()
+                finally:
+                    if controller is not None:
+                        controller.cancel()
+                        with suppress(asyncio.CancelledError):
+                            await controller
         except Exception:
             # Restart at the last committed offset after a rebalance or outage.
             logging.exception("Kafka job consumption interrupted")
@@ -177,8 +216,9 @@ class LifespanState(TypedDict):
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[LifespanState]:
     model = catalog()
+    policy = LagPolicy.from_env() if adaptive_enabled() else None
     async with resources() as (pool, writer):
-        task = asyncio.create_task(consume_jobs(pool, writer, model))
+        task = asyncio.create_task(consume_jobs(pool, writer, model, policy))
         try:
             yield {"writer": writer, "consumer_task": task}
         finally:

@@ -5,9 +5,9 @@ import time
 from math import isclose
 
 import httpx
+from busi_core import CLASSES
+from busi_core.images.limits import MAX_REQUEST_BYTES, UPLOAD_TOO_LARGE
 
-from busi import CLASSES
-from busi.image_limits import MAX_REQUEST_BYTES, UPLOAD_TOO_LARGE
 from tests.fixture_model import fixture_png
 
 

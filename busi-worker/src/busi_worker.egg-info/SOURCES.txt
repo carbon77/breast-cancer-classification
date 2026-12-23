@@ -5,6 +5,8 @@ src/busi_worker/classification.py
 src/busi_worker/heatmap.py
 src/busi_worker/inference.py
 src/busi_worker/metrics.py
+src/busi_worker/overload.py
+src/busi_worker/remote.py
 src/busi_worker/uploads.py
 src/busi_worker.egg-info/PKG-INFO
 src/busi_worker.egg-info/SOURCES.txt

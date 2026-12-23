@@ -1,8 +1,7 @@
 import numpy as np
 import pytest
+from busi_core import CLASSES
 from busi_worker.inference import postprocess_logits
-
-from busi import CLASSES
 
 
 def test_postprocessing_maps_class_and_normalizes_probabilities():

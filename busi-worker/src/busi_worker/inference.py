@@ -3,10 +3,9 @@
 from typing import TypedDict
 
 import numpy as np
-from busi_messaging.triton import Preprocessing
+from busi_core import CLASSES
+from busi_core.triton.catalog import Preprocessing
 from PIL import Image
-
-from busi import CLASSES
 
 
 class PreprocessingManifest(TypedDict):

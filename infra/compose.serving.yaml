@@ -1,5 +1,6 @@
 x-connections: &connections
-  TRITON_DEFAULT_MODEL: ${TRITON_DEFAULT_MODEL:-baseline}
+  TRITON_DEFAULT_MODEL: ${TRITON_DEFAULT_MODEL:-resnet18}
+  BUSI_ADAPTIVE_MODEL: ${BUSI_ADAPTIVE_MODEL:-true}
   KAFKA_BOOTSTRAP_SERVERS: kafka:29092
   DATABASE_URL: postgresql://busi:${BUSI_DB_PASSWORD:-busi}@results-db/busi
 
@@ -95,7 +96,7 @@ services:
     environment:
       DATABASE_URL: postgresql://busi:${BUSI_DB_PASSWORD:-busi}@results-db/busi?sslmode=disable
     volumes:
-      - ./busi-messaging/migrations:/migrations:ro
+      - ./busi-core/migrations:/migrations:ro
     depends_on:
       results-db:
         condition: service_healthy
@@ -127,6 +128,10 @@ services:
     depends_on: *dependencies
     environment:
       <<: *connections
+      BUSI_MODEL_LAG_HIGH: ${BUSI_MODEL_LAG_HIGH:-24}
+      BUSI_MODEL_LAG_LOW: ${BUSI_MODEL_LAG_LOW:-4}
+      BUSI_MODEL_LAG_HIGH_SAMPLES: ${BUSI_MODEL_LAG_HIGH_SAMPLES:-3}
+      BUSI_MODEL_LAG_LOW_SAMPLES: ${BUSI_MODEL_LAG_LOW_SAMPLES:-10}
     volumes: *model-files
     healthcheck:
       test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=4).close()"]

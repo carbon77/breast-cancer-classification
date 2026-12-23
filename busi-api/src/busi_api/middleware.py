@@ -8,14 +8,14 @@ from contextlib import nullcontext
 from time import perf_counter
 from uuid import UUID, uuid4
 
+from busi_core import telemetry
+from busi_core.images.limits import UPLOAD_TOO_LARGE
 from fastapi import Request, Response
 from fastapi.responses import JSONResponse, PlainTextResponse
 from opentelemetry import trace
 from opentelemetry.context import Context
 from pydantic import TypeAdapter, ValidationError
 
-from busi import telemetry
-from busi.image_limits import UPLOAD_TOO_LARGE
 from busi_api.metrics import PREDICT_PATH
 
 request_logger = logging.getLogger("busi_api.requests")

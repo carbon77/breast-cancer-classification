@@ -83,10 +83,10 @@ push:
 	$(RUN) dvc push data/busi.dvc
 
 download:
-	$(RUN) python -m busi.prepare --kaggle
+	$(RUN) python -m busi_core.data.prepare --kaggle
 
 prepare:
-	$(RUN) python -m busi.prepare
+	$(RUN) python -m busi_core.data.prepare
 
 TRITON_POINTERS := infra/triton/catalog.json.dvc $(wildcard infra/triton/models/*/1/model.onnx.dvc)
 pull-triton:

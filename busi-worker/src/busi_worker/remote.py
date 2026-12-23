@@ -7,11 +7,12 @@ from time import perf_counter
 from typing import Literal, NotRequired, TypedDict, cast
 
 import numpy as np
-from busi_messaging.triton import ModelEntry, request
+from busi_core import telemetry
+from busi_core.triton.catalog import ModelEntry
+from busi_core.triton.client import request
 from opentelemetry.trace import Span
 from PIL import Image
 
-from busi import telemetry
 from busi_worker.heatmap import attention_rollout, grad_cam, render_overlay
 from busi_worker.inference import (
     postprocess_logits,

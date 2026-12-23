@@ -7,7 +7,7 @@ from pathlib import Path
 
 import onnx
 import onnxruntime as ort
-from busi_messaging.triton import ModelEntry
+from busi_core.triton.catalog import ModelEntry
 from busi_worker.heatmap import grad_cam_outputs, rollout_outputs
 from busi_worker.remote import TritonPredictor
 from onnx import ModelProto, TensorProto, helper

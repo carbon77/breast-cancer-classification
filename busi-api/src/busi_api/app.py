@@ -12,30 +12,20 @@ from uuid import UUID, uuid4
 
 from aiokafka import AIOKafkaProducer
 from asyncpg import Pool
-from busi_messaging.broker import (
-    API_REPLIES,
-    JOBS,
-    publish_job,
-    receive_reply,
-    reply_reader,
-    resources,
-)
-from busi_messaging.database import fingerprint, get_result, list_results, register
-from busi_messaging.queries import query_resolver
-from busi_messaging.triton import (
-    ModelEntry,
-    ModelMetadata,
-    active,
-    catalog,
-    metadata,
-    switch,
-)
+from busi_core import telemetry
+from busi_core.db.jobs import fingerprint, register
+from busi_core.db.queries import query_resolver
+from busi_core.db.results import get_result, list_results
+from busi_core.images.limits import MAX_FILE_BYTES, MAX_REQUEST_BYTES, UPLOAD_TOO_LARGE
+from busi_core.kafka.jobs import publish_job, receive_reply, reply_reader
+from busi_core.kafka.topics import API_REPLIES, JOBS
+from busi_core.serving import resources
+from busi_core.triton.catalog import ModelEntry, ModelMetadata, catalog, metadata
+from busi_core.triton.control import active, switch
 from fastapi import FastAPI, HTTPException, Query, Request, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import AwareDatetime, BaseModel
 
-from busi import telemetry
-from busi.image_limits import MAX_FILE_BYTES, MAX_REQUEST_BYTES, UPLOAD_TOO_LARGE
 from busi_api.metrics import PREDICT_PATH, ApiMetrics, metrics
 from busi_api.middleware import internal_server_error, log_request
 
