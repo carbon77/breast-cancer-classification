@@ -94,7 +94,7 @@ pull-triton:
 
 switch-model:
 	$(if $(filter $(MODEL_NAME),baseline resnet18 vit_tiny),,$(error Set MODEL_NAME to baseline, resnet18 or vit_tiny))
-	curl --fail-with-body -X PUT http://localhost:$${SERVING_PORT:-8000}/api/v1/models/$(MODEL_NAME)/active
+	curl --fail-with-body -X PUT http://localhost:$${SERVING_PORT:-8000}/models/$(MODEL_NAME)/active
 
 lint:
 	$(RUN) ruff check .

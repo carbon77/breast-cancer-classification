@@ -2,6 +2,7 @@
 
 import streamlit as st
 from busi_ui import broker_client, http_client
+from busi_ui.history import history_page
 from busi_ui.images import MAX_FILE_MIB, decode_preview
 from busi_ui.results import clear_prediction, render_results
 
@@ -10,7 +11,7 @@ def prediction_page(page, title, infer):
     st.title(title)
     if page == "http":
         st.caption(
-            "Этот пример передаёт PNG через POST /api/v1/predict и получает результат от busi-api."
+            "Этот пример передаёт PNG через POST /models/predict и получает результат от busi-api."
         )
     st.caption("Исследовательский прототип. Оценки модели без клинической калибровки.")
 
@@ -65,10 +66,17 @@ def api_page():
 
 def main():
     st.set_page_config(page_title="Классификация УЗИ", layout="wide")
+    active_model = http_client.get_active_model()
+    if active_model is None:
+        st.caption("Сведения об активной модели недоступны")
+    else:
+        name, version = active_model
+        st.caption(f"Активная модель — {name} · {version}")
     st.navigation(
         [
             st.Page(kafka_page, title="Через Kafka", default=True),
             st.Page(api_page, title="Через busi-api", url_path="api-demo"),
+            st.Page(history_page, title="История прогнозов", url_path="results"),
         ]
     ).run()
 

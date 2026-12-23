@@ -24,7 +24,7 @@ def check_streaming_limit(client: httpx.Client) -> None:
 
     request = client.build_request(
         "POST",
-        "/api/v1/predict",
+        "/models/predict",
         headers={"Content-Type": "multipart/form-data; boundary=busi"},
         content=multipart(),
     )
@@ -40,10 +40,10 @@ def main() -> None:
     args = parser.parse_args()
     with httpx.Client(base_url=args.api, timeout=30, trust_env=False) as client:
         client.get("/health").raise_for_status()
-        info = client.get("/model-info")
+        info = client.get("/models/info")
         info.raise_for_status()
         response = client.post(
-            "/api/v1/predict",
+            "/models/predict",
             files={"file": ("synthetic.png", fixture_png(), "image/png")},
         )
         deadline = time.monotonic() + 120

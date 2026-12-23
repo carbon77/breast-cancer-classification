@@ -27,16 +27,22 @@ def render_results(content, *, submitted, preview_area, page, infer) -> None:
         return
 
     predicted_class, probabilities, model_version = prediction
-    st.markdown(f"Класс модели — **{CLASS_LABELS[predicted_class]}**")
-    for label, title in CLASS_LABELS.items():
-        st.metric(title, f"{probabilities[label]:.1%}")
-    st.text(f"Версия модели — {model_version}")
+    show_prediction(predicted_class, probabilities, model_version)
 
     # Строим карту по переключателю, чтобы сразу показать результат классификации.
     if st.toggle("Показать тепловую карту", key=f"{page}.show_heatmap"):
         render_heatmap(
             content, predicted_class, model_version, preview_area, page, infer
         )
+
+
+def show_prediction(
+    predicted_class: str, probabilities: dict[str, float], model_version: str
+) -> None:
+    st.markdown(f"Класс модели — **{CLASS_LABELS[predicted_class]}**")
+    for label, title in CLASS_LABELS.items():
+        st.metric(title, f"{probabilities[label]:.1%}")
+    st.text(f"Версия модели — {model_version}")
 
 
 def render_heatmap(

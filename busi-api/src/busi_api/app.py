@@ -5,7 +5,9 @@ import json
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import TypedDict
+from datetime import datetime
+from typing import Annotated, TypedDict
+from urllib.parse import urlencode
 from uuid import UUID, uuid4
 
 from aiokafka import AIOKafkaProducer
@@ -18,7 +20,7 @@ from busi_messaging.broker import (
     reply_reader,
     resources,
 )
-from busi_messaging.database import fingerprint, get_result, register
+from busi_messaging.database import fingerprint, get_result, list_results, register
 from busi_messaging.queries import query_resolver
 from busi_messaging.triton import (
     ModelEntry,
@@ -28,8 +30,9 @@ from busi_messaging.triton import (
     metadata,
     switch,
 )
-from fastapi import FastAPI, HTTPException, Request, UploadFile
+from fastapi import FastAPI, HTTPException, Query, Request, UploadFile
 from fastapi.responses import JSONResponse
+from pydantic import AwareDatetime, BaseModel
 
 from busi import telemetry
 from busi.image_limits import MAX_FILE_BYTES, MAX_REQUEST_BYTES, UPLOAD_TOO_LARGE
@@ -41,6 +44,29 @@ class LifespanState(TypedDict):
     pool: Pool
     writer: AIOKafkaProducer
     models: dict[str, ModelEntry]
+
+
+Sender = Annotated[str, Query(pattern=r"^busi\.reply\.[A-Za-z0-9._-]{1,230}$")]
+
+
+class ResultSummary(BaseModel):
+    job_id: UUID
+    finished_at: datetime
+    status: int
+    model_version: str | None
+    predicted_class: str | None
+    confidence: float | None
+    error: str | None
+
+
+class ResultCursor(BaseModel):
+    before: AwareDatetime
+    before_job: UUID
+
+
+class ResultsPage(BaseModel):
+    items: list[ResultSummary]
+    next_cursor: ResultCursor | None
 
 
 @asynccontextmanager
@@ -64,25 +90,48 @@ async def health(request: Request) -> dict[str, str]:
     return {"status": "ok"}
 
 
-@app.get("/model-info")
+@app.get("/models/info")
 async def model_info(request: Request) -> ModelMetadata:
     return metadata(request.state.models[await active(request.state.pool)])
 
 
-@app.put("/api/v1/models/{name}/active")
+@app.put("/models/{name}/active")
 async def select_model(name: str, request: Request) -> ModelMetadata:
     async with request.state.pool.acquire() as db:
         return await switch(db, request.state.models, name)
 
 
-@app.get("/api/v1/results/{job}")
-async def result(job: UUID, request: Request) -> JSONResponse:
-    row = await get_result(request.state.pool, API_REPLIES, job)
+@app.get("/models/results")
+async def results(
+    request: Request,
+    sender: Sender,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    before: AwareDatetime | None = None,
+    before_job: UUID | None = None,
+) -> ResultsPage:
+    if (before is None) != (before_job is None):
+        raise HTTPException(422, "Передайте before и before_job вместе.")
+    rows = await list_results(request.state.pool, sender, limit + 1, before, before_job)
+    items = [ResultSummary.model_validate(dict(row)) for row in rows[:limit]]
+    next_cursor = None
+    if len(rows) > limit:
+        last = items[-1]
+        next_cursor = ResultCursor(before=last.finished_at, before_job=last.job_id)
+    return ResultsPage(items=items, next_cursor=next_cursor)
+
+
+@app.get("/models/results/{job}")
+async def result(
+    job: UUID, request: Request, sender: Sender = API_REPLIES
+) -> JSONResponse:
+    row = await get_result(request.state.pool, sender, job)
     if row is None:
         raise HTTPException(404, "Задание не найдено.")
     if row["status"]:
         return JSONResponse(json.loads(row["payload"]), status_code=row["status"])
-    location = f"/api/v1/results/{job}"
+    location = request.url_for("result", job=job).path
+    if sender != API_REPLIES:
+        location += "?" + urlencode({"sender": sender})
     return JSONResponse(
         {"job_id": str(job), "status_url": location}, 202, {"Location": location}
     )

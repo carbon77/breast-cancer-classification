@@ -38,7 +38,7 @@ async def request_batch(
             try:
                 started = perf_counter()
                 response = await client.post(
-                    "/api/v1/predict",
+                    "/models/predict",
                     files={
                         "file": ("scan.png", images[index % len(images)], "image/png")
                     },
@@ -74,7 +74,7 @@ async def measure_http(args: argparse.Namespace) -> tuple[dict, list[dict]]:
     ) as client:
         client_response = await client.get("/health")
         client_response.raise_for_status()
-        info = await client.get("/model-info")
+        info = await client.get("/models/info")
         info.raise_for_status()
         model = info.json()
         version = model["model_version"]

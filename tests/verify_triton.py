@@ -35,18 +35,18 @@ def archive_reference(version: str) -> TritonPredictor:
 
 
 def verify(client, name, image, png):
-    response = client.get("/model-info")
+    response = client.get("/models/info")
     response.raise_for_status()
     if response.json()["model_name"] != name:
-        response = client.put(f"/api/v1/models/{name}/active")
+        response = client.put(f"/models/{name}/active")
     response.raise_for_status()
     version = response.json()["model_version"]
-    assert client.get("/model-info").json()["model_version"] == version
+    assert client.get("/models/info").json()["model_version"] == version
     reference = archive_reference(version)
     for heatmap in (False, True):
         expected = reference.predict(image, include_heatmap=heatmap)
         response = client.post(
-            "/api/v1/predict",
+            "/models/predict",
             params={"include_heatmap": heatmap},
             files={"file": ("sample.png", png, "image/png")},
         )
@@ -89,13 +89,13 @@ def main():
     ):
         buffer = BytesIO()
         image.save(buffer, format="PNG")
-        original = client.get("/model-info").json()["model_name"]
+        original = client.get("/models/info").json()["model_name"]
         try:
             for name in ("baseline", "resnet18", "vit_tiny"):
                 verify(client, name, image, buffer.getvalue())
-            assert client.put("/api/v1/models/missing/active").status_code == 404
+            assert client.put("/models/missing/active").status_code == 404
         finally:
-            client.put(f"/api/v1/models/{original}/active").raise_for_status()
+            client.put(f"/models/{original}/active").raise_for_status()
 
 
 if __name__ == "__main__":
