@@ -4,8 +4,7 @@ FROM python:3.11-slim AS base
 COPY --from=uv /uv /usr/local/bin/uv
 ENV UV_PYTHON_DOWNLOADS=never PYTHONUNBUFFERED=1
 WORKDIR /app
-COPY busi/ busi/
-COPY busi-messaging/ busi-messaging/
+COPY busi-core/ busi-core/
 COPY busi-api/ busi-api/
 
 FROM base AS gateway

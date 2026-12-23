@@ -17,7 +17,7 @@ make down
 ## Очередь заданий
 
 В Compose `busi-api` принимает HTTP-запросы от внешних интеграций. Streamlit самостоятельно отправляет задания в тот же топик Kafka и получает ответы в собственном топике. Воркер выбирает модель в начале обработки задания и передаёт тензор в Triton.
-[HTTP API](../busi-api/) и [воркер](../busi-worker/) — отдельные Python-проекты. У каждого собственные зависимости, `uv.lock`, Dockerfile и точка входа FastAPI. Модель, препроцессинг, постпроцессинг и тепловые карты находятся в `busi-worker/src/busi_worker/`. Оба сервиса используют [busi-messaging](../busi-messaging/) для работы с очередями и хранилищем результатов.
+[HTTP API](../busi-api/) и [воркер](../busi-worker/) — отдельные Python-проекты. У каждого собственные зависимости, `uv.lock`, Dockerfile и точка входа FastAPI. Модель, препроцессинг, постпроцессинг и тепловые карты находятся в `busi-worker/src/busi_worker/`. Оба сервиса используют [busi-core](../busi-core/) для работы с очередями и хранилищем результатов.
 
 Для запуска отдельных процессов из корня репозитория задайте `KAFKA_BOOTSTRAP_SERVERS` и `DATABASE_URL`, доступные с хоста. API и воркер используют `TRITON_URL` (в Compose `http://triton:8000`) и `TRITON_CATALOG` (в Compose `/models/catalog.json`).
 
@@ -89,12 +89,12 @@ Compose запускает одноразовый сервис `migrate` с dbma
 создаёт новую схему или принимает существующие таблицы, сохраняя результаты.
 
 Для следующего изменения добавьте файл `<timestamp>_<name>.sql` в
-[`busi-messaging/migrations`](../busi-messaging/migrations/) с секциями
+[`busi-core/migrations`](../busi-core/migrations/) с секциями
 `-- migrate:up` и `-- migrate:down`. Опубликованные миграции сохраняйте без изменений.
 Для запуска вне Compose укажите `DATABASE_URL` и выполните из корня:
 
 ```sh
-dbmate --migrations-dir busi-messaging/migrations --no-dump-schema up
+dbmate --migrations-dir busi-core/migrations --no-dump-schema up
 ```
 
 Откат начальной миграции удаляет таблицы заданий и метаданных модели.

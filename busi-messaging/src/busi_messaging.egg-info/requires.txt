@@ -1,3 +1,0 @@
-aiokafka<1,>=0.12
-asyncpg<1,>=0.30
-fastapi>=0.165.0

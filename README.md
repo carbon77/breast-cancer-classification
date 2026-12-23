@@ -45,7 +45,7 @@ uv run --locked pre-commit install
 
 | Каталог или файл | Назначение |
 |---|---|
-| [busi/](busi/) | Аудит BUSI, разбиение и загрузчики изображений |
+| [busi-core/](busi-core/) | Подготовка BUSI, загрузчики изображений, лимиты, телеметрия и общий код сервинга |
 | [data/busi.dvc](data/busi.dvc) | DVC-указатель на исходный датасет |
 | [busi-api/](busi-api/README.md) | API инференса |
 | [frontend/](frontend/README.md) | Интерфейс загрузки УЗИ и просмотра результата |
@@ -55,15 +55,29 @@ uv run --locked pre-commit install
 | [tests/](tests/) | Тесты и проверки входов и DVC |
 | [docs/](docs/README.md) | Архитектура, эксперименты и инструкции |
 
+### Общая библиотека
+
+Дистрибутив `busi-core` устанавливает пакет `busi_core`.
+
+| Подпакет | Назначение |
+|---|---|
+| [data](busi-core/src/busi_core/data/) | Аудит снимков, разбиение, подготовка отчётов и загрузчики PyTorch |
+| [db](busi-core/src/busi_core/db/) | Пул подключений, SQL-запросы, журнал заданий и состояние выбора модели |
+| [kafka](busi-core/src/busi_core/kafka/) | Подключение к брокеру, имена топиков, отправка заданий и чтение ответов |
+| [triton](busi-core/src/busi_core/triton/) | HTTP-клиент, каталог и переключение моделей |
+| [images](busi-core/src/busi_core/images/) | Общие ограничения на загрузку изображений |
+
+Трассировка находится в [telemetry.py](busi-core/src/busi_core/telemetry.py), миграции PostgreSQL — в [migrations](busi-core/migrations/).
+
 ## Подготовка BUSI
 
 Выберите сценарий по источнику данных. Все команды запускаются из корня проекта после установки зависимостей.
 
 | Источник | GNU Make | Эквивалент через uv |
 |---|---|---|
-| Настроен доступ к DVC | `make pull`, затем `make prepare` | `uv run --locked dvc pull data/busi.dvc`, затем `uv run --locked python -m busi.prepare` |
-| Первая загрузка из [Kaggle](https://www.kaggle.com/datasets/aryashah2k/breast-ultrasound-images-dataset) | `make download` | `uv run --locked python -m busi.prepare --kaggle` |
-| BUSI уже распакован | `make prepare` для стандартного пути `data/busi` | `uv run --locked python -m busi.prepare --root "<каталог>"` |
+| Настроен доступ к DVC | `make pull`, затем `make prepare` | `uv run --locked dvc pull data/busi.dvc`, затем `uv run --locked python -m busi_core.data.prepare` |
+| Первая загрузка из [Kaggle](https://www.kaggle.com/datasets/aryashah2k/breast-ultrasound-images-dataset) | `make download` | `uv run --locked python -m busi_core.data.prepare --kaggle` |
+| BUSI уже распакован | `make prepare` для стандартного пути `data/busi` | `uv run --locked python -m busi_core.data.prepare --root "<каталог>"` |
 
 Для `--root` укажите родительскую папку каталогов `normal`, `benign` и `malignant`. Загрузка из Kaggle создаёт `data/busi` и сразу запускает подготовку, поэтому каталог назначения должен отсутствовать. Для другой версии данных задайте отдельный каталог результатов через `--out`.
 
@@ -71,7 +85,7 @@ uv run --locked pre-commit install
 
 ## Аудит и EDA
 
-После подготовки `busi.prepare` записывает `artifacts/manifest.csv`. Манифест содержит размеры, каналы, хэши снимков и пути всех масок. Созданный той же командой `artifacts/audit.csv` перечисляет проблемные файлы и пары дубликатов. В 780 снимках обнаружены одна пара побайтовых дубликатов с разными метками. Все 798 масок сопоставлены со снимками. Декодирование всех PNG прошло успешно.
+После подготовки `busi_core.data.prepare` записывает `artifacts/manifest.csv`. Манифест содержит размеры, каналы, хэши снимков и пути всех масок. Созданный той же командой `artifacts/audit.csv` перечисляет проблемные файлы и пары дубликатов. В 780 снимках обнаружены одна пара побайтовых дубликатов с разными метками. Все 798 масок сопоставлены со снимками. Декодирование всех PNG прошло успешно.
 
 В [инструкции для Colab и Kaggle](docs/old/colab-kaggle.md) описаны подключение BUSI, запуск EDA в Colab и проверка первого батча.
 
@@ -114,7 +128,7 @@ Git хранит [указатель на BUSI](data/busi.dvc) и настрой
 uv sync --locked
 uv run --locked python -c "import onnxruntime as ort; assert 'CPUExecutionProvider' in ort.get_available_providers(); print(ort.get_available_providers())"
 make test
-uv run --locked python -m busi.prepare --root data/busi
+uv run --locked python -m busi_core.data.prepare --root data/busi
 uv run --locked python -c "from pathlib import Path; import hashlib; p=Path('artifacts/splits/split_v2.csv'); assert hashlib.sha256(p.read_bytes()).hexdigest() == '5042084b87743cadaabd42319e03f7fbe87fb2976995039d1daf596217aa8ed7'"
 uv run --locked python -m tests.verify_dvc
 ```

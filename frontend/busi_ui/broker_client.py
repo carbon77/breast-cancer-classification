@@ -6,18 +6,12 @@ import logging
 from uuid import uuid4
 
 from aiokafka.errors import KafkaError
-from busi_messaging.broker import (
-    JOBS,
-    UI_REPLIES,
-    producer,
-    publish_job,
-    receive_reply,
-    reply_reader,
-)
+from busi_core import telemetry
+from busi_core.kafka.client import producer
+from busi_core.kafka.jobs import publish_job, receive_reply, reply_reader
+from busi_core.kafka.topics import JOBS, UI_REPLIES
 from opentelemetry import trace
 from opentelemetry.context import Context
-
-from busi import telemetry
 
 from .predictions import (
     INVALID_RESPONSE,

@@ -7,12 +7,12 @@ from uuid import uuid4
 
 import pytest
 from busi_api import app as gateway
+from busi_core.images.limits import MAX_FILE_BYTES, UPLOAD_TOO_LARGE
 from busi_worker.uploads import open_uploaded_png
 from fastapi import HTTPException, UploadFile
 from fastapi.testclient import TestClient
 from PIL import Image, PngImagePlugin
 
-from busi.image_limits import MAX_FILE_BYTES, UPLOAD_TOO_LARGE
 from tests.fixture_model import FIXTURE_CONFIG
 
 PREDICT_URL = "/models/predict"

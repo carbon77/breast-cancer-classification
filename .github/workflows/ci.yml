@@ -35,7 +35,7 @@ jobs:
           version: '0.11.15'
           python-version: '3.11'
       - run: uv sync --locked
-      - run: make test PYTEST_ARGS='--cov=busi --cov=busi_api --cov=busi_worker --cov=busi_messaging --cov-report=term-missing --cov-report=xml'
+      - run: make test PYTEST_ARGS='--cov=busi_api --cov=busi_worker --cov=busi_core --cov-report=term-missing --cov-report=xml'
       - uses: actions/upload-artifact@v7
         if: always()
         with:

@@ -1,9 +1,9 @@
 from contextlib import ExitStack
 
+from busi_core import telemetry
 from fastapi import UploadFile
 from opentelemetry import trace
 
-from busi import telemetry
 from busi_worker.metrics import ModelMetrics
 from busi_worker.remote import PredictionResult, TritonPredictor
 from busi_worker.uploads import open_uploaded_png

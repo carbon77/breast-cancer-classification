@@ -95,7 +95,7 @@ services:
     environment:
       DATABASE_URL: postgresql://busi:${BUSI_DB_PASSWORD:-busi}@results-db/busi?sslmode=disable
     volumes:
-      - ./busi-messaging/migrations:/migrations:ro
+      - ./busi-core/migrations:/migrations:ro
     depends_on:
       results-db:
         condition: service_healthy

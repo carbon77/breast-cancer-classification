@@ -16,21 +16,24 @@ from uuid import UUID
 from aiokafka import AIOKafkaProducer, ConsumerRecord
 from aiokafka.errors import KafkaError
 from asyncpg import Pool
-from busi_messaging.broker import JOBS, consumer, resources
-from busi_messaging.database import (
-    DatabaseConnection,
+from busi_core import telemetry
+from busi_core.db.connection import DatabaseConnection
+from busi_core.db.jobs import (
     acquire_job_lock,
     fingerprint,
     finish,
     record_attempt,
     register,
 )
-from busi_messaging.triton import ModelEntry, catalog, ensure_loaded, selected
+from busi_core.kafka.client import consumer
+from busi_core.kafka.topics import JOBS, WORKER_GROUP
+from busi_core.serving import resources
+from busi_core.triton.catalog import ModelEntry, catalog
+from busi_core.triton.control import ensure_loaded, selected
 from fastapi import FastAPI, HTTPException, Request, UploadFile
 from opentelemetry import trace
 from prometheus_client import Counter
 
-from busi import telemetry
 from busi_worker.classification import classify
 from busi_worker.metrics import ModelMetrics, metrics
 from busi_worker.remote import PredictionResult, TritonPredictor
@@ -159,7 +162,7 @@ async def consume_jobs(
 ) -> None:
     while True:
         try:
-            async with consumer(JOBS, group_id="busi-workers") as reader:
+            async with consumer(JOBS, group_id=WORKER_GROUP) as reader:
                 async for record in reader:
                     await process_record(pool, writer, model, record)
                     await reader.commit()

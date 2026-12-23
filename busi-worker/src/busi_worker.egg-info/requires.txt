@@ -1,11 +1,10 @@
 fastapi>=0.165.0
 uvicorn>=0.55.0
-busi-messaging
+busi-core
 numpy
 onnx>=1.20
 pillow
 python-multipart>=0.0.34
-busi-core
 aiokafka<1,>=0.12
 opentelemetry-api
 prometheus-client>=0.25

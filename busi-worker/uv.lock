@@ -159,22 +159,12 @@ wheels = [
 [[package]]
 name = "busi-core"
 version = "0.1.0"
-source = { editable = "../busi" }
-dependencies = [
-    { name = "opentelemetry-exporter-otlp-proto-http" },
-]
-
-[package.metadata]
-requires-dist = [{ name = "opentelemetry-exporter-otlp-proto-http" }]
-
-[[package]]
-name = "busi-messaging"
-version = "0.1.0"
-source = { editable = "../busi-messaging" }
+source = { editable = "../busi-core" }
 dependencies = [
     { name = "aiokafka" },
     { name = "asyncpg" },
     { name = "fastapi" },
+    { name = "opentelemetry-exporter-otlp-proto-http" },
 ]
 
 [package.metadata]
@@ -182,6 +172,7 @@ requires-dist = [
     { name = "aiokafka", specifier = ">=0.12,<1" },
     { name = "asyncpg", specifier = ">=0.30,<1" },
     { name = "fastapi", specifier = ">=0.165.0" },
+    { name = "opentelemetry-exporter-otlp-proto-http" },
 ]
 
 [[package]]
@@ -191,7 +182,6 @@ source = { editable = "." }
 dependencies = [
     { name = "aiokafka" },
     { name = "busi-core" },
-    { name = "busi-messaging" },
     { name = "fastapi" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
@@ -206,8 +196,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "aiokafka", specifier = ">=0.12,<1" },
-    { name = "busi-core", editable = "../busi" },
-    { name = "busi-messaging", editable = "../busi-messaging" },
+    { name = "busi-core", editable = "../busi-core" },
     { name = "fastapi", specifier = ">=0.165.0" },
     { name = "numpy" },
     { name = "onnx", specifier = ">=1.20" },
@@ -785,15 +774,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/c7/23/48b8eaade2d11e6e72631fa1c6fec657fb9599a31336e6e6b7585d08a7b7/opentelemetry_semantic_conventions-0.67b2.tar.gz", hash = "sha256:cdde2abfd9599c97a4bcf297a1554806e5b006f86e5213897ec6c14505bc4f90", size = 163098, upload-time = "2026-12-17T10:11:29.694Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/2b/49/509e73f2c0836283e7b10257b5d1bc700e932b0ed6cf260db4586509bc1d/opentelemetry_semantic_conventions-0.67b2-py3-none-any.whl", hash = "sha256:aae493a3c8c5947a905bc4ed4983b2a38d149f312e5cf43098bb697abcb3d8c5", size = 223063, upload-time = "2026-12-17T10:11:14.784Z" },
-]
-
-[[package]]
-name = "packaging"
-version = "26.4"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/c3/75/ffb1dc0ed12352139fb4ca0e3fde4325a23e3d0f3f40efe89717bc4f557b/packaging-26.4.tar.gz", hash = "sha256:c4b671c41ddb9bf26e543c37723610d28fb6bf7affc4da17cf048d419d2c062a", size = 355877, upload-time = "2026-11-23T21:44:11.152Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/ba/7b/5504f91c9c2733f693d7759e50ede5d27119d4da7e5836c46d3b5ff81d56/packaging-26.4-py3-none-any.whl", hash = "sha256:81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2", size = 140049, upload-time = "2026-11-23T21:44:09.531Z" },
 ]
 
 [[package]]

@@ -1,8 +1,8 @@
 import numpy as np
+from busi_core import CLASSES
 from busi_worker.inference import preprocess_image
 from PIL import Image
 
-from busi import CLASSES
 from tests.fixture_model import FIXTURE_CONFIG, PIXELS, reference_predictor
 
 

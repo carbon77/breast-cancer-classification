@@ -3,16 +3,15 @@
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 
-from fastapi import HTTPException, UploadFile
-from PIL import Image
-
-from busi.image_limits import (
+from busi_core.images.limits import (
     INVALID_IMAGE,
     MAX_FILE_BYTES,
     MAX_IMAGE_PIXELS,
     UNSUPPORTED_IMAGE,
     UPLOAD_TOO_LARGE,
 )
+from fastapi import HTTPException, UploadFile
+from PIL import Image
 
 
 @contextmanager

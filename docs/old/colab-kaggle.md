@@ -54,10 +54,12 @@ import os
 import sys
 
 os.chdir(project)
-subprocess.run([sys.executable, "-m", "busi.prepare", "--root", str(root),
+subprocess.run([sys.executable, "-m", "pip", "install", "--no-deps",
+                str(project / "busi-core")], check=True)
+subprocess.run([sys.executable, "-m", "busi_core.data.prepare", "--root", str(root),
                 "--out", str(art)], check=True)
 
-from busi.loading import loaders
+from busi_core.data.loading import loaders
 
 batches, preprocessing = loaders(root, art / "splits/split_v2.csv")
 images, labels = next(iter(batches["train"]))
