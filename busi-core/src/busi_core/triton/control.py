@@ -10,13 +10,34 @@ from fastapi import HTTPException
 
 from ..db.connection import DatabaseConnection
 from ..db.locks import lock
-from ..db.models import model_name, save_preferred_model
-from .catalog import ModelEntry, ModelMetadata, default_model, metadata
+from ..db.models import model_name, save_overload, save_preferred_model
+from .catalog import (
+    ModelEntry,
+    ModelMetadata,
+    adaptive_enabled,
+    default_model,
+    metadata,
+)
 from .client import command, ready
 
 
 async def active(db: DatabaseConnection | Pool) -> str:
-    return await model_name(db, "active_model") or default_model()
+    query = "effective_model" if adaptive_enabled() else "active_model"
+    return await model_name(db, query) or default_model()
+
+
+async def set_overload(
+    db: DatabaseConnection, models: Mapping[str, ModelEntry], enabled: bool
+) -> str:
+    async with lock(db, "switch"):
+        name = (
+            "baseline"
+            if enabled
+            else (await model_name(db, "active_model") or default_model())
+        )
+        await ensure_loaded(db, models[name]["model_version"])
+        await save_overload(db, enabled)
+    return name
 
 
 async def ensure_loaded(db: DatabaseConnection, version: str) -> None:
@@ -55,7 +76,10 @@ async def switch(
             # Also finish cleanup interrupted by a previous process restart.
             for entry in models.values():
                 old = entry["model_version"]
-                if old != version:
+                # Keep the fallback ready even when the preferred model is changed.
+                if old != version and not (
+                    adaptive_enabled() and old == models["baseline"]["model_version"]
+                ):
                     async with lock(db, "inference:" + old):
                         if await asyncio.to_thread(ready, old):
                             await asyncio.to_thread(command, old, "unload")

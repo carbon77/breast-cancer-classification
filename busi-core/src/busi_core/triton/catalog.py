@@ -37,6 +37,8 @@ def catalog() -> dict[str, ModelEntry]:
     models: dict[str, ModelEntry] = json.loads(path.read_text(encoding="utf-8"))
     if default_model() not in models:
         raise ValueError("TRITON_DEFAULT_MODEL is missing from the release catalog")
+    if adaptive_enabled() and "baseline" not in models:
+        raise ValueError("Adaptive model selection requires baseline in the catalog")
     return models
 
 
@@ -51,3 +53,7 @@ def metadata(entry: ModelEntry) -> ModelMetadata:
 
 def default_model() -> str:
     return os.getenv("TRITON_DEFAULT_MODEL", "baseline")
+
+
+def adaptive_enabled() -> bool:
+    return os.getenv("BUSI_ADAPTIVE_MODEL", "false").lower() == "true"

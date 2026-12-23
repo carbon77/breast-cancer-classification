@@ -13,6 +13,14 @@ async def model_name(db: DatabaseConnection | Pool, query: str) -> str | None:
     return await db.fetchval(query_resolver.resolve(query))
 
 
+async def overloaded(db: DatabaseConnection) -> bool:
+    return bool(await db.fetchval(query_resolver.resolve("model_overload")))
+
+
+async def save_overload(db: DatabaseConnection, enabled: bool) -> None:
+    await db.execute(query_resolver.resolve("set_model_overload"), enabled)
+
+
 async def save_preferred_model(db: DatabaseConnection, name: str) -> None:
     await db.execute(query_resolver.resolve("set_active_model"), name)
 

@@ -57,6 +57,9 @@ SELECT payload FROM model_metadata WHERE id;
 -- name: lock_model
 SELECT pg_advisory_lock(hashtextextended($1, 1));
 
+-- name: try_lock_model
+SELECT pg_try_advisory_lock(hashtextextended($1, 1));
+
 -- name: unlock_model
 SELECT pg_advisory_unlock(hashtextextended($1, 1));
 
@@ -72,3 +75,16 @@ SELECT name FROM active_model WHERE singleton;
 -- name: set_active_model
 INSERT INTO active_model (singleton, name) VALUES (true, $1)
 ON CONFLICT (singleton) DO UPDATE SET name = EXCLUDED.name;
+
+-- name: effective_model
+SELECT CASE WHEN (SELECT enabled FROM model_overload WHERE singleton)
+    THEN 'baseline'
+    ELSE (SELECT name FROM active_model WHERE singleton)
+END;
+
+-- name: model_overload
+SELECT enabled FROM model_overload WHERE singleton;
+
+-- name: set_model_overload
+INSERT INTO model_overload (singleton, enabled) VALUES (true, $1)
+ON CONFLICT (singleton) DO UPDATE SET enabled = EXCLUDED.enabled;
