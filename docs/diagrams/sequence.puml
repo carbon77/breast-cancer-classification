@@ -1,0 +1,41 @@
+@startuml
+actor "Отправитель" as U
+participant "Streamlit / Kafka-клиент" as F
+participant FastAPI as A
+queue Kafka as K
+participant Worker as W
+database PostgreSQL as D
+participant Triton as T
+alt Прямой путь
+U -> F : PNG
+F -> K : запомнить offset ответов, затем\nзаписать busi.jobs (UUID, PNG, reply_to)
+else HTTP
+U -> A : POST /models/predict (file)
+A -> K : busi.jobs (UUID, PNG, reply_to=busi.reply.api)
+end
+K -> W : чтение группой busi-workers
+W -> D : найти сохранённый итог
+alt Новое задание
+W -> W : проверить PNG, подготовить тензор
+W -> T : запрос инференса
+T --> W : выход модели
+W -> D : сохранить итог обработки
+else Повторная доставка
+D --> W : ранее сохранённый итог
+end
+W -> K : опубликовать ответ в reply_to
+K --> W : подтверждение записи
+W -> K : зафиксировать следующий offset задания
+alt Прямой путь
+K --> F : busi.reply.streamlit или топик клиента, UUID
+F --> U : итог
+else HTTP, результат в окне ожидания
+K --> A : busi.reply.api
+A --> U : прогноз или ошибка
+else HTTP, окно истекло до готовности
+note over U,A : API возвращает 202 и Location по таймеру,\nпока воркер продолжает обработку.
+U -> A : GET /models/results/{UUID}
+A -> D : прочитать статус
+A --> U : 202, готовый результат или ошибка
+end
+@enduml

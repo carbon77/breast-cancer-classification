@@ -1,0 +1,22 @@
+@startuml
+!pragma layout smetana
+left to right direction
+actor "Оператор" as u
+actor "HTTP-клиент" as h
+actor "Kafka-клиент" as k
+actor "Инженер стенда" as e
+rectangle "Сервис классификации" {
+usecase "Классифицировать PNG" as c
+usecase "Получить тепловую карту" as m
+usecase "Проверить статус по UUID" as st
+usecase "Просмотреть историю" as hi
+usecase "Проверить готовность\nи отставание очереди" as mon
+}
+u --> c
+u --> hi
+h --> c
+h --> st
+k --> c
+m ..> c : <<extend>>
+e --> mon
+@enduml
