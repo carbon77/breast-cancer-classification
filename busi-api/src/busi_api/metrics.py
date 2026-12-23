@@ -8,7 +8,7 @@ from prometheus_client import (
     generate_latest,
 )
 
-PREDICT_PATH = "/api/v1/predict"
+PREDICT_PATH = "/models/predict"
 LATENCY_BUCKETS = (0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10, 20, 40, 60)
 
 

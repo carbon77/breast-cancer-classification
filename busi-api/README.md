@@ -7,8 +7,8 @@
 ```sh
 make up
 curl --fail http://127.0.0.1:8000/health
-curl --fail http://127.0.0.1:8000/model-info
-curl --fail-with-body -F 'file=@scan.png' http://127.0.0.1:8000/api/v1/predict
+curl --fail http://127.0.0.1:8000/models/info
+curl --fail-with-body -F 'file=@scan.png' http://127.0.0.1:8000/models/predict
 make down
 ```
 
@@ -37,8 +37,18 @@ API ждёт готовый прогноз до `PREDICT_WAIT_SECONDS` (8 сек
 и поле `status_url`. GET по этому адресу возвращает `202` во время обработки,
 готовый прогноз или окончательную ошибку. Чтобы пережить потерю HTTP-ответа,
 клиент может создать случайный UUID перед загрузкой и передать его в
-`X-Job-ID`. Тогда результат доступен по `/api/v1/results/{UUID}`.
+`X-Job-ID`. Тогда результат доступен по `/models/results/{UUID}`.
 Этот идентификатор даёт доступ к результату. HTTP-клиент может создать его отдельно от идентификатора журнала запросов.
+
+### История прогнозов
+
+`GET /models/results?sender=busi.reply.streamlit` возвращает общую историю выбранного топика ответов на доверенном стенде. Список включает завершённые прогнозы и ошибки за последний месяц, начиная с самых свежих. Каждая запись содержит ID задания, время завершения, HTTP-статус, сохранённую версию модели, класс и уверенность либо сообщение об ошибке. Если версия модели не записана, `model_version` равен `null`.
+
+`limit` задаёт размер страницы от 1 до 100, по умолчанию 20. Чтобы открыть следующую страницу, передайте оба поля из `next_cursor` как параметры запроса с тем же `sender`. Значение `null` в `next_cursor` означает, что список закончился.
+
+`GET /models/results/{UUID}?sender=busi.reply.streamlit` возвращает результат выбранного задания с тепловой картой, если она была сохранена. При отсутствии `sender` этот маршрут ищет задания из `busi.reply.api`.
+
+В Kubernetes обращайтесь к сервису API напрямую, например через `kubectl port-forward`. Текущий Gateway направляет в FastAPI прикладные запросы с префиксом `/api`.
 
 ### Контракт Kafka
 
@@ -94,7 +104,7 @@ dbmate --migrations-dir busi-messaging/migrations --no-dump-schema up
 Передайте PNG в поле `file` с помощью `curl`.
 
 ```bash
-curl --fail-with-body -F 'file=@scan.png' http://127.0.0.1:8000/api/v1/predict
+curl --fail-with-body -F 'file=@scan.png' http://127.0.0.1:8000/models/predict
 ```
 
 Ответ содержит `predicted_class`, `probabilities` и `model_version`.
@@ -102,12 +112,12 @@ curl --fail-with-body -F 'file=@scan.png' http://127.0.0.1:8000/api/v1/predict
 Чтобы получить тепловую карту, добавьте `include_heatmap=true`.
 
 ```bash
-curl --fail-with-body -F 'file=@scan.png' 'http://127.0.0.1:8000/api/v1/predict?include_heatmap=true'
+curl --fail-with-body -F 'file=@scan.png' 'http://127.0.0.1:8000/models/predict?include_heatmap=true'
 ```
 
 В ответ добавится объект `heatmap`. Поле `method` содержит `grad-cam` для Baseline CNN и ResNet‑18 или `attention-rollout` для ViT Tiny. При `available: true` поле `image_base64` содержит PNG-наложение на снимок с пропорциональным масштабированием до 1024 пикселей по длинной стороне, а поле `format` равно `png`. Если карта недоступна, ответ содержит предсказание и `"heatmap": {"available": false}`.
 
-Откройте [Swagger UI](http://127.0.0.1:8000/docs) и используйте **Try it out** у `POST /api/v1/predict`, чтобы отправить PNG. Схема доступна по адресу [OpenAPI](http://127.0.0.1:8000/openapi.json). При изменении `SERVING_PORT` подставьте выбранный порт в ссылки.
+Откройте [Swagger UI](http://127.0.0.1:8000/docs) и используйте **Try it out** у `POST /models/predict`, чтобы отправить PNG. Схема доступна по адресу [OpenAPI](http://127.0.0.1:8000/openapi.json). При изменении `SERVING_PORT` подставьте выбранный порт в ссылки.
 
 Формат проверяется по содержимому. Лимиты составляют 10 МиБ на файл, 11 МиБ на multipart-запрос и 16 мегапикселей на изображение.
 
@@ -120,7 +130,7 @@ curl --fail-with-body -F 'file=@scan.png' 'http://127.0.0.1:8000/api/v1/predict?
 
 ## Проверка сервиса
 
-В Compose `GET /health` у API проверяет доступность хранилища и соединение с брокером. Воркер начинает обслуживать служебные HTTP-запросы после чтения каталога и подключения к брокеру. `GET /model-info` выводит метаданные выбранной версии, классы и признак `heatmap_available`. `GET /metrics` отдаёт метрики в формате Prometheus. В запросе можно передать UUID через `X-Request-ID`. API возвращает этот идентификатор или создаёт свой и добавляет его в JSON-лог вместе с маршрутом, статусом и длительностью.
+В Compose `GET /health` у API проверяет доступность хранилища и соединение с брокером. Воркер начинает обслуживать служебные HTTP-запросы после чтения каталога и подключения к брокеру. `GET /models/info` выводит метаданные выбранной версии, классы и признак `heatmap_available`. `GET /metrics` отдаёт метрики в формате Prometheus. В запросе можно передать UUID через `X-Request-ID`. API возвращает этот идентификатор или создаёт свой и добавляет его в JSON-лог вместе с маршрутом, статусом и длительностью.
 
 [Запуск и проверка стека мониторинга](../docs/observability-plan.md#как-проверить)
 
@@ -141,8 +151,8 @@ uv run --locked python -m tests.smoke_api
 Структура репозитория моделей и конфигурации Triton хранятся в Git в `infra/triton`. Команда `make up` вызывает `make pull-triton`, чтобы через DVC восстановить из S3 каталог `infra/triton/catalog.json` и три готовых ONNX в каталогах версий. При ручном запуске Compose сначала выполните `make pull-triton`. Triton стартует без загруженных моделей. По первому заданию воркер загружает последнюю выбранную модель, по умолчанию `baseline`. До первого переключения модель задаёт `TRITON_DEFAULT_MODEL`.
 
 ```sh
-curl --fail-with-body -X PUT http://localhost:8000/api/v1/models/resnet18/active
-curl --fail http://localhost:8000/model-info
+curl --fail-with-body -X PUT http://localhost:8000/models/resnet18/active
+curl --fail http://localhost:8000/models/info
 ```
 
 Доступны `baseline`, `resnet18` и `vit_tiny`. Ручка возвращает метаданные выбранной модели. Во время загрузки новой версии воркеры продолжают работу на прежней. После подтверждения готовности API сохраняет выбор в PostgreSQL и дожидается завершения заданий на старой версии для её выгрузки. При ошибке загрузки API отвечает 503, при неизвестном имени — 404.

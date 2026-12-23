@@ -5,6 +5,7 @@ import hashlib
 import json
 import logging
 from collections.abc import Mapping
+from datetime import datetime
 from typing import cast
 from uuid import UUID
 
@@ -62,6 +63,18 @@ async def get_result(
     pool: asyncpg.Pool, sender: str, job: UUID
 ) -> asyncpg.Record | None:
     return await pool.fetchrow(query_resolver.resolve("visible_result"), sender, job)
+
+
+async def list_results(
+    pool: asyncpg.Pool,
+    sender: str,
+    limit: int,
+    before: datetime | None,
+    before_job: UUID | None,
+) -> list[asyncpg.Record]:
+    return await pool.fetch(
+        query_resolver.resolve("visible_results"), sender, limit, before, before_job
+    )
 
 
 async def acquire_job_lock(db: DatabaseConnection, sender: str, job: UUID) -> None:

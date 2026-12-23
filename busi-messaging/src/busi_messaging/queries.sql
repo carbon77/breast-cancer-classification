@@ -27,6 +27,19 @@ SELECT status, payload FROM jobs
 WHERE sender = $1 AND id = $2
   AND (finished IS NULL OR finished + interval '1 month' > now());
 
+-- name: visible_results
+SELECT id AS job_id, finished AS finished_at, status,
+       payload ->> 'model_version' AS model_version,
+       payload ->> 'predicted_class' AS predicted_class,
+       payload -> 'probabilities' ->> (payload ->> 'predicted_class') AS confidence,
+       payload ->> 'detail' AS error
+FROM jobs
+WHERE sender = $1 AND status IS NOT NULL AND finished IS NOT NULL
+  AND finished + interval '1 month' > now()
+  AND ($3::timestamptz IS NULL OR (finished, id) < ($3, $4::uuid))
+ORDER BY finished DESC, id DESC
+LIMIT $2;
+
 -- name: acquire_job_lock
 SELECT pg_advisory_lock(hashtextextended($1, 0));
 

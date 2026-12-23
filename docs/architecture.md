@@ -30,8 +30,8 @@ Streamlit ───────────────────────�
 | Endpoint | Назначение | Успешный ответ |
 | --- | --- | --- |
 | `GET /health` | Проверка готовности после загрузки модели и пробного предсказания. | JSON с `status: ok`. |
-| `GET /model-info` | Получение метаданных загруженной модели. | JSON с `model_name`, `model_version`, `classes` и `heatmap_available`. |
-| `POST /api/v1/predict` | Принимает PNG в поле `file` формы `multipart/form-data` и запускает классификацию. | JSON с `predicted_class`, `probabilities` и `model_version`. |
+| `GET /models/info` | Получение метаданных загруженной модели. | JSON с `model_name`, `model_version`, `classes` и `heatmap_available`. |
+| `POST /models/predict` | Принимает PNG в поле `file` формы `multipart/form-data` и запускает классификацию. | JSON с `predicted_class`, `probabilities` и `model_version`. |
 | `GET /docs` | Интерактивная документация Swagger UI. | Страница с примерами и отправкой запросов. |
 | `GET /openapi.json` | Машиночитаемый контракт API. | Схема OpenAPI. |
 
