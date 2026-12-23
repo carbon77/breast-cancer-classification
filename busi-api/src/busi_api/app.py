@@ -15,6 +15,7 @@ from busi_messaging.broker import (
     resources,
 )
 from busi_messaging.database import fingerprint, get_result, register
+from busi_messaging.queries import query_resolver
 from busi_messaging.triton import active, catalog, metadata, switch
 from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
@@ -41,7 +42,7 @@ app.get("/metrics")(metrics)
 
 @app.get("/health")
 async def health(request: Request):
-    await request.state.pool.fetchval("SELECT 1")
+    await request.state.pool.fetchval(query_resolver.resolve("ping"))
     await request.state.writer.partitions_for(JOBS)
     return {"status": "ok"}
 

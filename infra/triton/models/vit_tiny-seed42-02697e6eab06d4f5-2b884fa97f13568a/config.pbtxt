@@ -1,0 +1,4 @@
+name: "vit_tiny-seed42-02697e6eab06d4f5-2b884fa97f13568a"
+backend: "onnxruntime"
+max_batch_size: 0
+instance_group [{ kind: KIND_CPU count: 1 }]

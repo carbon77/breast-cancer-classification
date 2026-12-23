@@ -10,6 +10,8 @@ from urllib.request import Request, urlopen
 
 from fastapi import HTTPException
 
+from .queries import query_resolver
+
 
 def catalog():
     path = Path(os.getenv("TRITON_CATALOG", "/models/catalog.json"))
@@ -55,20 +57,22 @@ def command(version, action):
 @asynccontextmanager
 async def lock(db, key, *, shared=False):
     # Session locks span the short autocommit statements that publish a switch.
-    suffix = "_shared" if shared else ""
-    await db.execute(f"SELECT pg_advisory_lock{suffix}(hashtextextended($1,1))", key)
+    acquire, release = (
+        ("lock_model_shared", "unlock_model_shared")
+        if shared
+        else ("lock_model", "unlock_model")
+    )
+    await db.execute(query_resolver.resolve(acquire), key)
     try:
         yield
     finally:
-        await db.execute(
-            f"SELECT pg_advisory_unlock{suffix}(hashtextextended($1,1))", key
-        )
+        await db.execute(query_resolver.resolve(release), key)
 
 
 async def active(db):
-    return await db.fetchval(
-        "SELECT name FROM active_model WHERE singleton"
-    ) or os.getenv("TRITON_DEFAULT_MODEL", "baseline")
+    return await db.fetchval(query_resolver.resolve("active_model")) or os.getenv(
+        "TRITON_DEFAULT_MODEL", "baseline"
+    )
 
 
 async def ensure_loaded(db, version):
@@ -99,11 +103,7 @@ async def switch(db, models, name):
         try:
             await ensure_loaded(db, version)
             async with lock(db, "selection"):
-                await db.execute(
-                    """INSERT INTO active_model(singleton,name) VALUES(true,$1)
-                    ON CONFLICT(singleton) DO UPDATE SET name=EXCLUDED.name""",
-                    name,
-                )
+                await db.execute(query_resolver.resolve("set_active_model"), name)
             # Also finish cleanup interrupted by a previous process restart.
             for entry in models.values():
                 old = entry["model_version"]

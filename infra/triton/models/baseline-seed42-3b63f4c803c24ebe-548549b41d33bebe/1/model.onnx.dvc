@@ -1,0 +1,6 @@
+outs:
+- md5: 8e503c78b1fcef2a6a38e96fc2fd6460
+  size: 1559715
+  isexec: true
+  hash: md5
+  path: model.onnx

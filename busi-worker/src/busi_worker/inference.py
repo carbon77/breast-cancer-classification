@@ -54,9 +54,7 @@ def preprocessing_config(manifest):
     std = np.asarray(preprocessing["std"], dtype=np.float32)
     if (
         classes != CLASSES
-        or any(
-            type(size) is not int or size < 1 for size in (height, width)
-        )
+        or any(type(size) is not int or size < 1 for size in (height, width))
         or mean.shape != (3,)
         or std.shape != (3,)
         or not np.isfinite(mean).all()

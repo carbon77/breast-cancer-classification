@@ -69,7 +69,9 @@ async def request_batch(
 async def measure_http(args: argparse.Namespace) -> tuple[dict, list[dict]]:
     images = [path.read_bytes() for path in args.image]
     runs = []
-    async with httpx.AsyncClient(base_url=args.api, timeout=60, trust_env=False) as client:
+    async with httpx.AsyncClient(
+        base_url=args.api, timeout=60, trust_env=False
+    ) as client:
         client_response = await client.get("/health")
         client_response.raise_for_status()
         info = await client.get("/model-info")

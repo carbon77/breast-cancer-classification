@@ -5,13 +5,12 @@ from unittest.mock import AsyncMock
 
 import pytest
 from busi_api import app as gateway
+from busi_worker.uploads import open_uploaded_png
 from fastapi import HTTPException, UploadFile
 from fastapi.testclient import TestClient
 from PIL import Image, PngImagePlugin
 
 from busi.image_limits import MAX_FILE_BYTES, UPLOAD_TOO_LARGE
-from busi_worker.uploads import open_uploaded_png
-from busi_worker.uploads import open_uploaded_png
 from tests.fixture_model import FIXTURE_CONFIG
 
 PREDICT_URL = "/api/v1/predict"
@@ -36,9 +35,9 @@ def image_bytes(
 
 @pytest.fixture
 def client(monkeypatch):
-    manifest_path = FIXTURE_CONFIG.parent / json.loads(
-        FIXTURE_CONFIG.read_bytes()
-    )["manifest_path"]
+    manifest_path = (
+        FIXTURE_CONFIG.parent / json.loads(FIXTURE_CONFIG.read_bytes())["manifest_path"]
+    )
     manifest = json.loads(manifest_path.read_bytes())
     manifest["heatmap"] = None
     monkeypatch.setattr(gateway, "catalog", lambda: {"baseline": manifest})

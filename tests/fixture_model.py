@@ -80,9 +80,7 @@ def reference_predictor(config_path: Path) -> TritonPredictor:
             outputs, weights = grad_cam_outputs(
                 graph, entry["output_name"], len(entry["preprocessing"]["classes"])
             )
-            entry["heatmap"] = dict(
-                method="grad-cam", outputs=outputs, weights=weights
-            )
+            entry["heatmap"] = dict(method="grad-cam", outputs=outputs, weights=weights)
     predictor = TritonPredictor(entry)
     predictor.session = ort.InferenceSession(
         graph.SerializeToString(), providers=["CPUExecutionProvider"]

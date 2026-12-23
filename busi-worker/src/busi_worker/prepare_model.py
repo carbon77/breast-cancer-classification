@@ -90,7 +90,10 @@ def _stage_archive(
     ):
         copyfileobj(source, destination)
     with staged_model.open("rb") as stream:
-        if hashlib.file_digest(stream, "sha256").hexdigest() != manifest["model_sha256"]:
+        if (
+            hashlib.file_digest(stream, "sha256").hexdigest()
+            != manifest["model_sha256"]
+        ):
             raise ValueError("SHA-256 файла ONNX отличается от манифеста.")
     preprocessing_config(manifest)
     try:

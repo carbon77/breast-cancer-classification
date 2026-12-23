@@ -21,7 +21,7 @@ services:
       NVIDIA_VISIBLE_DEVICES: void
     volumes: &model-files
       - type: bind
-        source: ./artifacts/triton
+        source: ./infra/triton
         target: /models
         read_only: true
         bind:

@@ -16,7 +16,12 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 
 from busi import telemetry
 from frontend.busi_ui import broker_client
-from tests.fixture_model import FIXTURE_CONFIG, fixture_png, grad_cam_config, reference_predictor
+from tests.fixture_model import (
+    FIXTURE_CONFIG,
+    fixture_png,
+    grad_cam_config,
+    reference_predictor,
+)
 
 FILENAME = "private-scan.png"
 PRIVATE_CONTENT = b"private-upload-content"

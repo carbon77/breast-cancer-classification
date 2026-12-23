@@ -137,7 +137,7 @@ uv run --locked python -m tests.smoke_api
 
 ## Настройки и смена модели
 
-В Compose `make up` вызывает `make prepare-triton`: DVC получает три ZIP из S3, подготовка проверяет SHA-256 и создаёт `artifacts/triton/models` и `catalog.json`. Для ручного запуска Compose сначала выполните эту подготовку. Triton стартует без загруженных моделей. По первому заданию воркер загружает последнюю выбранную модель, по умолчанию `baseline`. До первого переключения модель задаёт `TRITON_DEFAULT_MODEL`.
+Структура репозитория моделей, конфигурации Triton и каталог версий хранятся в `infra/triton`. Команда `make up` вызывает `make pull-triton`, чтобы восстановить три готовых ONNX из S3 прямо в каталоги версий. При ручном запуске Compose сначала выполните `make pull-triton`. Triton стартует без загруженных моделей. По первому заданию воркер загружает последнюю выбранную модель, по умолчанию `baseline`. До первого переключения модель задаёт `TRITON_DEFAULT_MODEL`.
 
 ```sh
 curl --fail-with-body -X PUT http://localhost:8000/api/v1/models/resnet18/active

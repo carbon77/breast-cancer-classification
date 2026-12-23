@@ -132,9 +132,7 @@ class TritonPredictor:
         if not self.heatmap:
             return {"available": False}
         try:
-            importance = self.saliency(
-                images, self.classes.index(predicted_class)
-            )
+            importance = self.saliency(images, self.classes.index(predicted_class))
             image_base64 = render_overlay(image, importance)
         except Exception:
             telemetry.mark_error(span, "heatmap_generation_failed")
