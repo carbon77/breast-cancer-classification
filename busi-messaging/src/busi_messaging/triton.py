@@ -4,7 +4,7 @@ import asyncio
 import json
 import os
 from collections.abc import AsyncIterator, Mapping
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import asynccontextmanager
 from http.client import HTTPResponse
 from pathlib import Path
 from typing import Literal
@@ -121,14 +121,15 @@ async def ensure_loaded(db: DatabaseConnection, version: str) -> None:
 async def selected(
     db: DatabaseConnection, models: Mapping[str, ModelEntry]
 ) -> AsyncIterator[ModelEntry]:
-    async with AsyncExitStack() as lease:
-        async with lock(db, "selection", shared=True):
-            entry = models[await active(db)]
-            version = entry["model_version"]
-            await lease.enter_async_context(
-                lock(db, "inference:" + version, shared=True)
-            )
-        yield entry
+    while True:
+        name = await active(db)
+        entry = models[name]
+        async with lock(db, "inference:" + entry["model_version"], shared=True):
+            # A switch may have published and unloaded this model before we got the lock.
+            if await active(db) != name:
+                continue
+            yield entry
+            return
 
 
 async def switch(
@@ -140,8 +141,7 @@ async def switch(
     async with lock(db, "switch"):
         try:
             await ensure_loaded(db, version)
-            async with lock(db, "selection"):
-                await db.execute(query_resolver.resolve("set_active_model"), name)
+            await db.execute(query_resolver.resolve("set_active_model"), name)
             # Also finish cleanup interrupted by a previous process restart.
             for entry in models.values():
                 old = entry["model_version"]

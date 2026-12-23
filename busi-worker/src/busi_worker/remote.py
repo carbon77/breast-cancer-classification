@@ -107,14 +107,6 @@ class TritonPredictor:
             GradCamConfig | AttentionRolloutConfig | None, entry.get("heatmap")
         )
 
-    def saliency(self, images: np.ndarray, class_index: int) -> np.ndarray:
-        heatmap = cast(GradCamConfig | AttentionRolloutConfig, self.heatmap)
-        arrays = self.session.run(heatmap["outputs"], {self.input_name: images})
-        if heatmap["method"] == "grad-cam":
-            weights = np.asarray(heatmap["weights"][class_index], dtype=np.float32)
-            return grad_cam(arrays[0][0], weights)
-        return attention_rollout(arrays, tuple(heatmap["grid"]))
-
     def predict(
         self,
         image: Image.Image,
@@ -132,8 +124,13 @@ class TritonPredictor:
                 mean=self.mean,
                 std=self.std,
             )
+        outputs = [self.output_name]
+        if include_heatmap and self.heatmap:
+            outputs.extend(self.heatmap["outputs"])
         with telemetry.model_span("model.inference", "inference_failed"):
-            (logits,) = self.session.run([self.output_name], {self.input_name: images})
+            logits, *heatmap_tensors = self.session.run(
+                outputs, {self.input_name: images}
+            )
         with telemetry.model_span("model.postprocess", "postprocessing_failed"):
             predicted_class, probabilities = postprocess_logits(logits, self.classes)
         if observe_inference is not None:
@@ -147,7 +144,9 @@ class TritonPredictor:
             with telemetry.model_span(
                 "model.heatmap", "heatmap_generation_failed"
             ) as span:
-                heatmap = self._heatmap(image, images, predicted_class, span=span)
+                heatmap = self._heatmap(
+                    image, heatmap_tensors, predicted_class, span=span
+                )
                 span.set_attribute("busi.heatmap.available", heatmap["available"])
             result["heatmap"] = heatmap
         return result
@@ -155,16 +154,22 @@ class TritonPredictor:
     def _heatmap(
         self,
         image: Image.Image,
-        images: np.ndarray,
+        tensors: list[np.ndarray],
         predicted_class: str,
         *,
         span: Span,
     ) -> HeatmapResult:
         """Вернуть PNG-карту в base64 или признак её недоступности."""
-        if not self.heatmap:
+        heatmap = self.heatmap
+        if not heatmap:
             return {"available": False}
         try:
-            importance = self.saliency(images, self.classes.index(predicted_class))
+            if heatmap["method"] == "grad-cam":
+                class_index = self.classes.index(predicted_class)
+                weights = np.asarray(heatmap["weights"][class_index], dtype=np.float32)
+                importance = grad_cam(tensors[0][0], weights)
+            else:
+                importance = attention_rollout(tensors, tuple(heatmap["grid"]))
             image_base64 = render_overlay(image, importance)
         except Exception:
             telemetry.mark_error(span, "heatmap_generation_failed")
@@ -172,7 +177,7 @@ class TritonPredictor:
             return {"available": False}
         return {
             "available": True,
-            "method": self.heatmap["method"],
+            "method": heatmap["method"],
             "format": "png",
             "image_base64": image_base64,
         }

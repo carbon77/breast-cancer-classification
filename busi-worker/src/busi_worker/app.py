@@ -13,7 +13,7 @@ from io import BytesIO
 from typing import TypedDict
 from uuid import UUID
 
-from aiokafka import AIOKafkaProducer, ConsumerRecord, TopicPartition
+from aiokafka import AIOKafkaProducer, ConsumerRecord
 from aiokafka.errors import KafkaError
 from asyncpg import Pool
 from busi_messaging.broker import JOBS, consumer, resources
@@ -162,8 +162,7 @@ async def consume_jobs(
             async with consumer(JOBS, group_id="busi-workers") as reader:
                 async for record in reader:
                     await process_record(pool, writer, model, record)
-                    partition = TopicPartition(record.topic, record.partition)
-                    await reader.commit({partition: record.offset + 1})
+                    await reader.commit()
         except Exception:
             # Restart at the last committed offset after a rebalance or outage.
             logging.exception("Kafka job consumption interrupted")

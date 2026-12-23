@@ -104,8 +104,12 @@ def reference_predictor_from_graph(
         main_run = predictor.session.run
 
         def run(names, values):
-            if names == outputs:
-                return feature_session.run(names, values)
+            logits_name = entry["output_name"]
+            if names == [logits_name, *outputs]:
+                return [
+                    *main_run([logits_name], values),
+                    *feature_session.run(outputs, values),
+                ]
             return main_run(names, values)
 
         predictor.session.run = run
