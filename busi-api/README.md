@@ -130,7 +130,8 @@ curl --fail-with-body -F 'file=@scan.png' 'http://127.0.0.1:8000/api/v1/predict?
 uv run --locked python -m tests.smoke_api
 ```
 
-Для сравнения Compose с исходными ONNX запустите отдельный стек и выполните
+Для сравнения Compose с исходными ONNX скачайте архивы напрямую через
+`uv run --locked dvc pull exports/*-seed42-*.zip.dvc`. Запустите отдельный стек и выполните
 `uv run --locked python -m tests.verify_triton --api http://127.0.0.1:8000`.
 Проверка по очереди переключает все три модели, сравнивает вероятности и пиксели
 тепловых карт и восстанавливает первоначальный выбор.
@@ -146,23 +147,6 @@ curl --fail http://localhost:8000/model-info
 
 Доступны `baseline`, `resnet18` и `vit_tiny`. Ручка возвращает метаданные выбранной модели. Во время загрузки новой версии воркеры продолжают работу на прежней. После подтверждения готовности API сохраняет выбор в PostgreSQL и дожидается завершения заданий на старой версии для её выгрузки. При ошибке загрузки API отвечает 503, при неизвестном имени — 404.
 
-### Версии из ноутбука 03
-
-Скачайте ZIP нужной модели из [03_train_batch_colab.ipynb](../notebooks/03_train_batch_colab.ipynb) и поместите его в `exports/`. Используйте имя файла без `.zip` как `MODEL_RELEASE`. Подставьте имя скачанной версии вместо `VERSION` в командах ниже.
-
-```sh
-make add-model MODEL_RELEASE=VERSION
-make push-model MODEL_RELEASE=VERSION
-git add exports/VERSION.zip.dvc exports/.gitignore
-```
-
-Закоммитьте DVC-указатель и `.gitignore`, чтобы восстановить версию из другого клона. По умолчанию используется `storage`. Для локального хранилища передайте `DVC_REMOTE=local` при публикации и восстановлении. [Настройка доступа к DVC](../README.md#dvc)
-
-```sh
-make pull-model MODEL_RELEASE=VERSION
-make switch-model MODEL_NAME=resnet18
-```
-
-`pull-model` скачивает ZIP. `switch-model` переключает запущенный Compose через HTTP API.
+Для переключения из командной строки используйте `make switch-model MODEL_NAME=resnet18`.
 
 Маршруты и контракт HTTP описаны в [архитектуре](../docs/architecture.md). Предупреждение об исследовательском назначении и тепловые карты относятся к контракту приложения. Параметры измерений и результаты доступны в [отчёте о производительности](benchmark.md).

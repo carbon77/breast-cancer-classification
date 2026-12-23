@@ -7,9 +7,10 @@ from pathlib import Path
 
 import onnx
 import onnxruntime as ort
+from busi_messaging.triton import ModelEntry
 from busi_worker.heatmap import grad_cam_outputs, rollout_outputs
 from busi_worker.remote import TritonPredictor
-from onnx import TensorProto, helper
+from onnx import ModelProto, TensorProto, helper
 from onnx.utils import Extractor
 from PIL import Image
 
@@ -67,6 +68,12 @@ def reference_predictor(config_path: Path) -> TritonPredictor:
     manifest_path = config_path.parent / config["manifest_path"]
     entry = json.loads(manifest_path.read_text(encoding="utf-8"))
     graph = onnx.load(manifest_path.parent / entry["model_path"])
+    return reference_predictor_from_graph(entry, graph)
+
+
+def reference_predictor_from_graph(
+    entry: ModelEntry, graph: ModelProto
+) -> TritonPredictor:
     model = entry["model"]
     input_name = entry["input_name"]
     if model in ("baseline", "resnet18", "vit_tiny"):
