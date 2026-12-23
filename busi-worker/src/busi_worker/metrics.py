@@ -15,7 +15,7 @@ LATENCY_BUCKETS = (0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10, 20, 40, 60
 
 
 class ModelMetrics:
-    def __init__(self, registry=None):
+    def __init__(self, registry: CollectorRegistry | None = None) -> None:
         self.registry = registry if registry is not None else CollectorRegistry()
         if registry is None:
             ProcessCollector(registry=self.registry)

@@ -11,9 +11,16 @@ from zipfile import BadZipFile, ZipFile
 import onnx
 from google.protobuf.message import DecodeError
 
-from busi_worker.inference import preprocessing_config
+from busi_worker.inference import PreprocessingManifest, preprocessing_config
 
 DEFAULT_CONFIG_PATH = Path("artifacts/local-inference/serving/config.json").resolve()
+
+
+class ArchiveManifest(PreprocessingManifest):
+    schema_version: int
+    model_version: str
+    model_path: str
+    model_sha256: str
 
 
 def relative_path(value: str) -> PurePosixPath:
@@ -55,7 +62,7 @@ def prepare_model(
 
 def _stage_archive(
     archive: ZipFile, staged_config: Path, expected_version: str | None
-) -> tuple[PurePosixPath, PurePosixPath, dict]:
+) -> tuple[PurePosixPath, PurePosixPath, ArchiveManifest]:
     """Проверить метаданные ZIP и извлечь конфигурацию, манифест и ONNX."""
     config_bytes = archive.read("serving/config.json")
     config = json.loads(config_bytes)
@@ -73,7 +80,7 @@ def _stage_archive(
         raise ValueError("Манифест должен находиться в каталоге версии модели.")
 
     manifest_bytes = archive.read(f"serving/{manifest_path}")
-    manifest = json.loads(manifest_bytes)
+    manifest: ArchiveManifest = json.loads(manifest_bytes)
     if manifest["schema_version"] != 1 or manifest["model_version"] != model_version:
         raise ValueError("Несовместимый манифест модели BUSI.")
 
@@ -110,7 +117,7 @@ def _publish_version(
     serving_dir: Path,
     manifest_path: PurePosixPath,
     model_path: PurePosixPath,
-    manifest: dict,
+    manifest: ArchiveManifest,
 ) -> None:
     """Опубликовать каталог версии или подтвердить совпадение существующих файлов."""
     version_dir = PurePosixPath(*manifest_path.parts[:2])

@@ -2,11 +2,12 @@
 
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from time import perf_counter
+from typing import Literal, NotRequired, TypedDict, cast
 
 import numpy as np
-from busi_messaging.triton import request
+from busi_messaging.triton import ModelEntry, request
 from opentelemetry.trace import Span
 from PIL import Image
 
@@ -21,11 +22,39 @@ from busi_worker.inference import (
 logger = logging.getLogger(__name__)
 
 
+class GradCamConfig(TypedDict):
+    method: Literal["grad-cam"]
+    outputs: list[str]
+    weights: list[list[float]]
+
+
+class AttentionRolloutConfig(TypedDict):
+    method: Literal["attention-rollout"]
+    outputs: list[str]
+    grid: Sequence[int]
+
+
+class HeatmapResult(TypedDict):
+    available: bool
+    method: NotRequired[str]
+    format: NotRequired[str]
+    image_base64: NotRequired[str]
+
+
+class PredictionResult(TypedDict):
+    predicted_class: str
+    probabilities: dict[str, float]
+    model_version: str
+    heatmap: NotRequired[HeatmapResult]
+
+
 class RemoteSession:
-    def __init__(self, version):
+    def __init__(self, version: str) -> None:
         self.path = f"/v2/models/{version}/versions/1/infer"
 
-    def run(self, outputs, inputs):
+    def run(
+        self, outputs: Sequence[str], inputs: Mapping[str, np.ndarray]
+    ) -> list[np.ndarray]:
         ((name, tensor),) = inputs.items()
         header = json.dumps(
             {
@@ -66,7 +95,7 @@ class RemoteSession:
 
 
 class TritonPredictor:
-    def __init__(self, entry):
+    def __init__(self, entry: ModelEntry) -> None:
         self.model_version = entry["model_version"]
         self.input_name = entry["input_name"]
         self.output_name = entry["output_name"]
@@ -74,14 +103,17 @@ class TritonPredictor:
             preprocessing_config(entry)
         )
         self.session = RemoteSession(self.model_version)
-        self.heatmap = entry.get("heatmap")
+        self.heatmap = cast(
+            GradCamConfig | AttentionRolloutConfig | None, entry.get("heatmap")
+        )
 
-    def saliency(self, images, class_index):
-        arrays = self.session.run(self.heatmap["outputs"], {self.input_name: images})
-        if self.heatmap["method"] == "grad-cam":
-            weights = np.asarray(self.heatmap["weights"][class_index], dtype=np.float32)
+    def saliency(self, images: np.ndarray, class_index: int) -> np.ndarray:
+        heatmap = cast(GradCamConfig | AttentionRolloutConfig, self.heatmap)
+        arrays = self.session.run(heatmap["outputs"], {self.input_name: images})
+        if heatmap["method"] == "grad-cam":
+            weights = np.asarray(heatmap["weights"][class_index], dtype=np.float32)
             return grad_cam(arrays[0][0], weights)
-        return attention_rollout(arrays, tuple(self.heatmap["grid"]))
+        return attention_rollout(arrays, tuple(heatmap["grid"]))
 
     def predict(
         self,
@@ -89,7 +121,7 @@ class TritonPredictor:
         *,
         include_heatmap: bool = False,
         observe_inference: Callable[[float], None] | None = None,
-    ) -> dict:
+    ) -> PredictionResult:
         """Вернуть результат классификации и по запросу добавить тепловую карту."""
         started = perf_counter()
         with telemetry.model_span("model.preprocess", "preprocessing_failed"):
@@ -106,7 +138,7 @@ class TritonPredictor:
             predicted_class, probabilities = postprocess_logits(logits, self.classes)
         if observe_inference is not None:
             observe_inference(perf_counter() - started)
-        result = {
+        result: PredictionResult = {
             "predicted_class": predicted_class,
             "probabilities": probabilities,
             "model_version": self.model_version,
@@ -127,7 +159,7 @@ class TritonPredictor:
         predicted_class: str,
         *,
         span: Span,
-    ) -> dict:
+    ) -> HeatmapResult:
         """Вернуть PNG-карту в base64 или признак её недоступности."""
         if not self.heatmap:
             return {"available": False}

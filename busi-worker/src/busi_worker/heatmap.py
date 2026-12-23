@@ -2,10 +2,11 @@
 
 import re
 from base64 import b64encode
+from collections.abc import Sequence
 from io import BytesIO
 
 import numpy as np
-from onnx import helper, numpy_helper
+from onnx import ModelProto, helper, numpy_helper
 from PIL import Image
 
 MAX_OVERLAY_SIDE = 1024
@@ -24,7 +25,7 @@ def grad_cam(features: np.ndarray, class_weights: np.ndarray) -> np.ndarray:
 
 
 def attention_rollout(
-    attention_layers: list[np.ndarray], patch_grid: tuple[int, int]
+    attention_layers: list[np.ndarray], patch_grid: Sequence[int]
 ) -> np.ndarray:
     """Распространить внимание от CLS к патчам и вернуть карту формы (H, W).
 
@@ -47,7 +48,9 @@ def attention_rollout(
     return joint[0, 1:].reshape(patch_grid)
 
 
-def grad_cam_outputs(model, output_name, class_count):
+def grad_cam_outputs(
+    model: ModelProto, output_name: str, class_count: int
+) -> tuple[list[str], np.ndarray]:
     producers = {output: node for node in model.graph.node for output in node.output}
     head = producers[output_name]
     flatten = producers[head.input[0]]
@@ -84,7 +87,9 @@ def grad_cam_outputs(model, output_name, class_count):
     return [pool.input[0]], weights
 
 
-def rollout_outputs(model, input_name):
+def rollout_outputs(
+    model: ModelProto, input_name: str
+) -> tuple[list[str], tuple[int, int]]:
     attention_outputs = {}
     for node in model.graph.node:
         match = re.search(r"(?:^|/)blocks\.(\d+)/attn/Softmax$", node.name)

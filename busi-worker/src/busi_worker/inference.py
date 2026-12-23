@@ -1,9 +1,16 @@
 """Preprocessing and postprocessing for BUSI models."""
 
+from typing import TypedDict
+
 import numpy as np
+from busi_messaging.triton import Preprocessing
 from PIL import Image
 
 from busi import CLASSES
+
+
+class PreprocessingManifest(TypedDict):
+    preprocessing: Preprocessing
 
 
 def preprocess_image(
@@ -41,7 +48,9 @@ def postprocess_logits(
     return classes[int(scores.argmax())], probabilities
 
 
-def preprocessing_config(manifest):
+def preprocessing_config(
+    manifest: PreprocessingManifest,
+) -> tuple[tuple[str, ...], int, int, np.ndarray, np.ndarray]:
     preprocessing = manifest["preprocessing"]
     if (
         preprocessing["channels"] != "RGB"
