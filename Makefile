@@ -16,12 +16,9 @@ SERVING_KUBECTL := $(KUBECTL) -n busi-serving
 ARGOCD_KUBECTL := $(KUBECTL) -n argocd
 ARGOCD := $(ARGOCD_KUBECTL) exec statefulset/argocd-application-controller -- argocd
 NGINX_GATEWAY_VERSION := 2.4.2
-MODEL_RELEASE ?=
 DVC_REMOTE ?=
-MODEL_ARCHIVE = exports/$(or $(strip $(MODEL_RELEASE)),busi-batch).zip
 DVC_REMOTE_OPTION = $(if $(strip $(DVC_REMOTE)),-r "$(DVC_REMOTE)")
-require-model-release = $(if $(strip $(MODEL_RELEASE)),,$(error Usage: make $@ MODEL_RELEASE=<version>))
-.PHONY: help install pull push download prepare add-model push-model pull-model prepare-model switch-model lint test up down verify-dvc clean clean-preview
+.PHONY: help install pull push download prepare pull-triton switch-model lint test up down verify-dvc clean clean-preview
 .PHONY: up-streamlit
 .PHONY: k8s-start k8s-stop k8s-deploy k8s-status k8s-logs k8s-argocd-install k8s-gateway-install k8s-sync k8s-forward k8s-argocd-forward
 
@@ -36,11 +33,8 @@ help:
 	@$(info   prepare        Prepare the local BUSI dataset and generated artifacts)
 	@$(info )
 	@$(info Model releases:)
-	@$(info   add-model      Track exports/<version>.zip with DVC. Set MODEL_RELEASE)
-	@$(info   push-model     Publish the selected release to DVC. Set MODEL_RELEASE)
-	@$(info   pull-model     Restore the selected release from DVC. Set MODEL_RELEASE)
-	@$(info   prepare-model  Restore and install MODEL_RELEASE or the original batch ZIP)
-	@$(info   switch-model   Install MODEL_RELEASE and recreate the serving containers)
+	@$(info   pull-triton    Restore the model catalog and ONNX files into the Triton repository)
+	@$(info   switch-model   Select MODEL_NAME in Triton through the running API)
 	@$(info   Set DVC_REMOTE=local to use the local DVC remote)
 	@$(info )
 	@$(info Validation:)
@@ -94,28 +88,13 @@ download:
 prepare:
 	$(RUN) python -m busi.prepare
 
-add-model:
-	$(require-model-release)
-	$(RUN) dvc add "$(MODEL_ARCHIVE)"
+TRITON_POINTERS := infra/triton/catalog.json.dvc $(wildcard infra/triton/models/*/1/model.onnx.dvc)
+pull-triton:
+	$(RUN) dvc pull $(DVC_REMOTE_OPTION) $(TRITON_POINTERS)
 
-push-model:
-	$(require-model-release)
-	$(RUN) dvc push $(DVC_REMOTE_OPTION) "$(MODEL_ARCHIVE).dvc"
-
-pull-model:
-	$(require-model-release)
-	$(RUN) dvc pull $(DVC_REMOTE_OPTION) "$(MODEL_ARCHIVE).dvc"
-
-prepare-model:
-	$(RUN) dvc pull $(DVC_REMOTE_OPTION) "$(MODEL_ARCHIVE).dvc"
-	$(RUN) python -m busi_worker.prepare_model "$(MODEL_ARCHIVE)" $(if $(strip $(MODEL_RELEASE)),--expected-version "$(MODEL_RELEASE)")
-
-switch-model: private override export MODEL_CONFIG_PATH := /app/artifacts/local-inference/serving/config.json
-switch-model: private override export MODEL_PATH :=
-switch-model: private override export MODEL_VERSION := $(MODEL_RELEASE)
-switch-model: $(if $(strip $(MODEL_RELEASE)),prepare-model)
-	$(require-model-release)
-	$(SERVING_COMPOSE) up -d --force-recreate --wait
+switch-model:
+	$(if $(filter $(MODEL_NAME),baseline resnet18 vit_tiny),,$(error Set MODEL_NAME to baseline, resnet18 or vit_tiny))
+	curl --fail-with-body -X PUT http://localhost:$${SERVING_PORT:-8000}/api/v1/models/$(MODEL_NAME)/active
 
 lint:
 	$(RUN) ruff check .
@@ -124,10 +103,10 @@ lint:
 test:
 	$(RUN) pytest $(PYTEST_ARGS)
 
-up:
+up: $(if $(filter serving observability all,$(STACK)),pull-triton)
 	$(STACK_COMPOSE) up -d --build --wait
 
-up-streamlit:
+up-streamlit: pull-triton
 	$(SERVING_COMPOSE) up -d --build --wait frontend busi-worker
 
 down:

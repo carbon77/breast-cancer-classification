@@ -2,18 +2,13 @@
 
 import re
 from base64 import b64encode
-from dataclasses import dataclass
+from collections.abc import Sequence
 from io import BytesIO
-from typing import ClassVar, Literal
 
 import numpy as np
-import onnx
-import onnxruntime as ort
-from onnx import helper, numpy_helper, shape_inference
-from onnx.utils import Extractor
+from onnx import ModelProto, helper, numpy_helper
 from PIL import Image
 
-HeatmapMethod = Literal["grad-cam", "attention-rollout"]
 MAX_OVERLAY_SIDE = 1024
 
 
@@ -30,7 +25,7 @@ def grad_cam(features: np.ndarray, class_weights: np.ndarray) -> np.ndarray:
 
 
 def attention_rollout(
-    attention_layers: list[np.ndarray], patch_grid: tuple[int, int]
+    attention_layers: list[np.ndarray], patch_grid: Sequence[int]
 ) -> np.ndarray:
     """Распространить внимание от CLS к патчам и вернуть карту формы (H, W).
 
@@ -53,75 +48,9 @@ def attention_rollout(
     return joint[0, 1:].reshape(patch_grid)
 
 
-@dataclass(frozen=True)
-class GradCamModel:
-    """Подграф признаков ONNX и веса линейной головы для Grad-CAM."""
-
-    method: ClassVar[HeatmapMethod] = "grad-cam"
-    session: ort.InferenceSession
-    input_name: str
-    class_weights: np.ndarray
-
-    def saliency(self, images: np.ndarray, class_index: int) -> np.ndarray:
-        """Извлечь признаки снимка и построить карту для класса class_index."""
-        (features,) = self.session.run(None, {self.input_name: images})
-        return grad_cam(features[0], self.class_weights[class_index])
-
-
-@dataclass(frozen=True)
-class AttentionRolloutModel:
-    """Подграф внимания ONNX и размеры сетки патчей ViT Tiny."""
-
-    method: ClassVar[HeatmapMethod] = "attention-rollout"
-    session: ort.InferenceSession
-    input_name: str
-    patch_grid: tuple[int, int]
-
-    def saliency(self, images: np.ndarray, _class_index: int) -> np.ndarray:
-        """Вернуть карту внимания CLS к патчам, общую для всех классов."""
-        layers = self.session.run(None, {self.input_name: images})
-        return attention_rollout(layers, self.patch_grid)
-
-
-def extract_session(
-    model: onnx.ModelProto, input_name: str, outputs: list[str]
-) -> ort.InferenceSession:
-    """Извлечь подграф до указанных выходов ONNX и открыть CPU-сессию."""
-    extracted = Extractor(model).extract_model([input_name], outputs)
-    options = ort.SessionOptions()
-    options.intra_op_num_threads = 2
-    return ort.InferenceSession(
-        extracted.SerializeToString(),
-        sess_options=options,
-        providers=["CPUExecutionProvider"],
-    )
-
-
-def prepare_heatmap(
-    model_bytes: bytes,
-    model_name: str | None,
-    input_name: str,
-    output_name: str,
-    class_count: int,
-) -> GradCamModel | AttentionRolloutModel | None:
-    """Подготовить Grad-CAM для CNN, Attention Rollout для ViT Tiny или вернуть None."""
-    if model_name not in ("baseline", "resnet18", "vit_tiny"):
-        return None
-
-    model = shape_inference.infer_shapes(onnx.load_model_from_string(model_bytes))
-    if model_name == "vit_tiny":
-        return prepare_rollout(model, input_name)
-    return prepare_grad_cam(model, input_name, output_name, class_count)
-
-
-def prepare_grad_cam(
-    model: onnx.ModelProto, input_name: str, output_name: str, class_count: int
-) -> GradCamModel:
-    """Найти признаки до GlobalAveragePool и веса Gemm для каждого класса.
-
-    Ожидается цепочка GlobalAveragePool, Flatten, Gemm. Веса Gemm приводятся
-    к форме (классы, каналы) с учётом транспонирования и коэффициента alpha.
-    """
+def grad_cam_outputs(
+    model: ModelProto, output_name: str, class_count: int
+) -> tuple[list[str], np.ndarray]:
     producers = {output: node for node in model.graph.node for output in node.output}
     head = producers[output_name]
     flatten = producers[head.input[0]]
@@ -155,15 +84,12 @@ def prepare_grad_cam(
     ):
         raise ValueError("Некорректные веса классификатора для Grad-CAM.")
 
-    session = extract_session(model, input_name, [pool.input[0]])
-    return GradCamModel(session, input_name, weights)
+    return [pool.input[0]], weights
 
 
-def prepare_rollout(model: onnx.ModelProto, input_name: str) -> AttentionRolloutModel:
-    """Собрать выходы Softmax всех 12 блоков и определить сетку патчей ViT Tiny.
-
-    Размер сетки читается из формы выхода свёртки, разбивающей снимок на патчи.
-    """
+def rollout_outputs(
+    model: ModelProto, input_name: str
+) -> tuple[list[str], tuple[int, int]]:
     attention_outputs = {}
     for node in model.graph.node:
         match = re.search(r"(?:^|/)blocks\.(\d+)/attn/Softmax$", node.name)
@@ -186,9 +112,7 @@ def prepare_rollout(model: onnx.ModelProto, input_name: str) -> AttentionRollout
         raise ValueError("Не удалось определить размер сетки патчей ViT Tiny.")
 
     outputs = [attention_outputs[index] for index in range(12)]
-    return AttentionRolloutModel(
-        extract_session(model, input_name, outputs), input_name, patch_grid
-    )
+    return outputs, patch_grid
 
 
 def render_overlay(image: Image.Image, importance: np.ndarray) -> str:

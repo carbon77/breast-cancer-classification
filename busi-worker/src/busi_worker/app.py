@@ -1,35 +1,39 @@
 """FastAPI lifecycle for a single model replica and Kafka consumer."""
 
+from __future__ import annotations
+
 import asyncio
 import json
 import logging
-import os
 import re
+from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
 from io import BytesIO
+from typing import TypedDict
 from uuid import UUID
 
-from aiokafka import TopicPartition
+from aiokafka import AIOKafkaProducer, ConsumerRecord
 from aiokafka.errors import KafkaError
+from asyncpg import Pool
 from busi_messaging.broker import JOBS, consumer, resources
 from busi_messaging.database import (
+    DatabaseConnection,
     acquire_job_lock,
     fingerprint,
     finish,
     record_attempt,
     register,
-    save_model,
 )
+from busi_messaging.triton import ModelEntry, catalog, ensure_loaded, selected
 from fastapi import FastAPI, HTTPException, Request, UploadFile
 from opentelemetry import trace
 from prometheus_client import Counter
 
 from busi import telemetry
 from busi_worker.classification import classify
-from busi_worker.inference import BusiPredictor
 from busi_worker.metrics import ModelMetrics, metrics
-from busi_worker.prepare_model import DEFAULT_CONFIG_PATH
+from busi_worker.remote import PredictionResult, TritonPredictor
 
 model_metrics = ModelMetrics()
 attempts = Counter(
@@ -43,7 +47,9 @@ completed = Counter(
 )
 
 
-def infer(model, message, heatmap):
+def infer(
+    model: TritonPredictor, message: JobMessage, heatmap: bool
+) -> PredictionResult:
     with telemetry.get_tracer("busi-worker").start_as_current_span(
         "process busi.jobs",
         context=telemetry.TRACE_CONTEXT.extract(message.headers),
@@ -58,28 +64,39 @@ def infer(model, message, heatmap):
                 telemetry.MODEL_SERVICE.reset(token)
 
 
-async def execute(db, model, message, sender, job, heatmap):
+async def execute(
+    db: DatabaseConnection,
+    model: Mapping[str, ModelEntry],
+    message: JobMessage,
+    sender: str,
+    job: UUID,
+    heatmap: bool,
+) -> tuple[int, Mapping[str, object]]:
     row = await register(db, sender, job, fingerprint(message.body, heatmap))
     if row["status"]:
         return row["status"], json.loads(row["payload"])
-    status, payload = (
-        500,
-        {"detail": "Не удалось выполнить инференс после трёх попыток."},
-    )
-    for previous in range(row["attempts"], 3):
-        if previous:
-            await asyncio.sleep(previous)
-        await record_attempt(db, sender, job)
-        attempts.inc()
-        try:
-            payload = await asyncio.to_thread(infer, model, message, heatmap)
-            status = 200
-            break
-        except HTTPException as error:
-            status, payload = error.status_code, {"detail": error.detail}
-            break
-        except Exception:
-            logging.exception("Model execution failed")
+    status = 500
+    payload: Mapping[str, object] = {
+        "detail": "Не удалось выполнить инференс после трёх попыток.",
+    }
+    async with selected(db, model) as entry:
+        predictor = TritonPredictor(entry)
+        model_metrics.model.info({"model_version": predictor.model_version})
+        for previous in range(row["attempts"], 3):
+            if previous:
+                await asyncio.sleep(previous)
+            await record_attempt(db, sender, job)
+            attempts.inc()
+            try:
+                await ensure_loaded(db, predictor.model_version)
+                payload = await asyncio.to_thread(infer, predictor, message, heatmap)
+                status = 200
+                break
+            except HTTPException as error:
+                status, payload = error.status_code, {"detail": error.detail}
+                break
+            except Exception:
+                logging.exception("Model execution failed")
     await finish(db, sender, job, status, payload)
     completed.labels("success" if status == 200 else "error").inc()
     return status, payload
@@ -91,7 +108,12 @@ class JobMessage:
     headers: dict[str, str]
 
 
-async def process_record(pool, writer, model, record):
+async def process_record(
+    pool: Pool,
+    writer: AIOKafkaProducer,
+    model: Mapping[str, ModelEntry],
+    record: ConsumerRecord[bytes | None, bytes | None],
+) -> None:
     try:
         job = UUID((record.key or b"").decode())
         headers = {
@@ -132,37 +154,30 @@ async def process_record(pool, writer, model, record):
     )
 
 
-async def consume_jobs(pool, writer, model):
+async def consume_jobs(
+    pool: Pool, writer: AIOKafkaProducer, model: Mapping[str, ModelEntry]
+) -> None:
     while True:
         try:
             async with consumer(JOBS, group_id="busi-workers") as reader:
                 async for record in reader:
                     await process_record(pool, writer, model, record)
-                    partition = TopicPartition(record.topic, record.partition)
-                    await reader.commit({partition: record.offset + 1})
+                    await reader.commit()
         except Exception:
             # Restart at the last committed offset after a rebalance or outage.
             logging.exception("Kafka job consumption interrupted")
             await asyncio.sleep(2)
 
 
-@asynccontextmanager
-async def lifespan(app):
-    model = BusiPredictor(
-        os.environ.get("MODEL_CONFIG_PATH") or DEFAULT_CONFIG_PATH,
-        model_path=os.environ.get("MODEL_PATH") or None,
-        expected_version=os.environ.get("MODEL_VERSION") or None,
-    )
-    model_metrics.model.info({"model_version": model.model_version})
-    async with resources() as (pool, writer):
-        metadata = dict(
-            model_name=model.model_name,
-            model_version=model.model_version,
-            classes=model.classes,
-            heatmap_available=model.heatmap_model is not None,
-        )
-        await save_model(pool, metadata)
+class LifespanState(TypedDict):
+    writer: AIOKafkaProducer
+    consumer_task: asyncio.Task[None]
 
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[LifespanState]:
+    model = catalog()
+    async with resources() as (pool, writer):
         task = asyncio.create_task(consume_jobs(pool, writer, model))
         try:
             yield {"writer": writer, "consumer_task": task}
@@ -178,7 +193,7 @@ app.get("/metrics")(metrics)
 
 
 @app.get("/health")
-async def health(request: Request):
+async def health(request: Request) -> dict[str, str]:
     if request.state.consumer_task.done():
         raise HTTPException(503, "Обработка заданий остановлена.")
     try:

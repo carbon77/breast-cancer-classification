@@ -4,9 +4,6 @@ src/busi_api/__init__.py
 src/busi_api/app.py
 src/busi_api/metrics.py
 src/busi_api/middleware.py
-src/busi_api/schemas.py
-src/busi_api/standalone.py
-src/busi_api/standalone_routes.py
 src/busi_api.egg-info/PKG-INFO
 src/busi_api.egg-info/SOURCES.txt
 src/busi_api.egg-info/dependency_links.txt

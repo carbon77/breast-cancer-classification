@@ -4,93 +4,80 @@ import asyncio
 import hashlib
 import json
 import logging
+from collections.abc import Mapping
+from typing import cast
+from uuid import UUID
 
 import asyncpg
+from asyncpg.pool import PoolConnectionProxy
 from fastapi import HTTPException
 
-VISIBLE = "(finished IS NULL OR finished + interval '1 month' > now())"
+from .queries import query_resolver
+
+DatabaseConnection = asyncpg.Connection | PoolConnectionProxy
 
 
-def fingerprint(body, heatmap):
+def fingerprint(body: bytes, heatmap: bool) -> bytes:
     digest = hashlib.sha256(body)
     digest.update(bytes([heatmap]))
     return digest.digest()
 
 
-async def purge(pool):
+async def purge(pool: asyncpg.Pool) -> None:
     while True:
         try:
-            await pool.execute(
-                "DELETE FROM jobs WHERE finished + interval '1 month' <= now()"
-            )
+            await pool.execute(query_resolver.resolve("purge_expired_jobs"))
         except (asyncpg.PostgresError, OSError):
             logging.exception("Result cleanup failed")
         await asyncio.sleep(300)
 
 
-async def register(db, sender, job, digest):
-    await db.execute(
-        """DELETE FROM jobs WHERE sender=$1 AND id=$2
-           AND finished + interval '1 month' <= now()""",
-        sender,
-        job,
-    )
-    await db.execute(
-        """INSERT INTO jobs(sender,id,fingerprint) VALUES ($1,$2,$3)
-           ON CONFLICT DO NOTHING""",
-        sender,
-        job,
-        digest,
-    )
-    row = await db.fetchrow(
-        "SELECT fingerprint,attempts,status,payload FROM jobs WHERE sender=$1 AND id=$2",
-        sender,
-        job,
+async def register(
+    db: DatabaseConnection, sender: str, job: UUID, digest: bytes
+) -> asyncpg.Record:
+    await db.execute(query_resolver.resolve("delete_expired_job"), sender, job)
+    await db.execute(query_resolver.resolve("insert_job"), sender, job, digest)
+    row = cast(
+        asyncpg.Record,
+        await db.fetchrow(query_resolver.resolve("registered_job"), sender, job),
     )
     if row["fingerprint"] != digest:
         raise HTTPException(409, "Идентификатор уже используется для другого снимка.")
     return row
 
 
-async def finish(db, sender, job, status, payload):
+async def finish(
+    db: DatabaseConnection,
+    sender: str,
+    job: UUID,
+    status: int,
+    payload: Mapping[str, object],
+) -> None:
     await db.execute(
-        """UPDATE jobs SET status=$3,payload=$4,finished=now()
-           WHERE sender=$1 AND id=$2""",
-        sender,
-        job,
-        status,
-        json.dumps(payload),
+        query_resolver.resolve("finish_job"), sender, job, status, json.dumps(payload)
     )
 
 
-async def get_result(pool, sender, job):
-    return await pool.fetchrow(
-        f"SELECT status,payload FROM jobs WHERE sender=$1 AND id=$2 AND {VISIBLE}",
-        sender,
-        job,
-    )
+async def get_result(
+    pool: asyncpg.Pool, sender: str, job: UUID
+) -> asyncpg.Record | None:
+    return await pool.fetchrow(query_resolver.resolve("visible_result"), sender, job)
 
 
-async def acquire_job_lock(db, sender, job):
+async def acquire_job_lock(db: DatabaseConnection, sender: str, job: UUID) -> None:
     # The pool releases this session lock when the connection is returned.
-    await db.execute(
-        "SELECT pg_advisory_lock(hashtextextended($1,0))", sender + str(job)
-    )
+    await db.execute(query_resolver.resolve("acquire_job_lock"), sender + str(job))
 
 
-async def record_attempt(db, sender, job):
-    await db.execute(
-        "UPDATE jobs SET attempts=attempts+1 WHERE sender=$1 AND id=$2", sender, job
-    )
+async def record_attempt(db: DatabaseConnection, sender: str, job: UUID) -> None:
+    await db.execute(query_resolver.resolve("record_attempt"), sender, job)
 
 
-async def save_model(pool, metadata):
+async def save_model(pool: asyncpg.Pool, metadata: Mapping[str, object]) -> None:
     await pool.execute(
-        """INSERT INTO model_metadata(id, payload) VALUES(true,$1)
-           ON CONFLICT(id) DO UPDATE SET payload=EXCLUDED.payload""",
-        json.dumps(metadata),
+        query_resolver.resolve("save_model_metadata"), json.dumps(metadata)
     )
 
 
-async def get_model(pool):
-    return await pool.fetchval("SELECT payload FROM model_metadata WHERE id")
+async def get_model(pool: asyncpg.Pool) -> str | None:
+    return await pool.fetchval(query_resolver.resolve("get_model_metadata"))

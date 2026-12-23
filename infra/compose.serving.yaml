@@ -1,8 +1,11 @@
 x-connections: &connections
+  TRITON_DEFAULT_MODEL: ${TRITON_DEFAULT_MODEL:-baseline}
   KAFKA_BOOTSTRAP_SERVERS: kafka:29092
   DATABASE_URL: postgresql://busi:${BUSI_DB_PASSWORD:-busi}@results-db/busi
 
 x-dependencies: &dependencies
+  triton:
+    condition: service_healthy
   migrate:
     condition: service_completed_successfully
   kafka-init:
@@ -11,6 +14,24 @@ x-dependencies: &dependencies
     condition: service_healthy
 
 services:
+  triton:
+    image: nvcr.io/nvidia/tritonserver:25.04-py3
+    command: ["tritonserver", "--model-repository=/models/models", "--model-control-mode=explicit", "--allow-gpu-metrics=false"]
+    environment:
+      NVIDIA_VISIBLE_DEVICES: void
+    volumes: &model-files
+      - type: bind
+        source: ./infra/triton
+        target: /models
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: [CMD, curl, -fsS, http://localhost:8000/v2/health/ready]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+
   kafka:
     image: apache/kafka:4.4.0
     environment:
@@ -80,6 +101,7 @@ services:
         condition: service_healthy
 
   busi-api:
+    volumes: *model-files
     build:
       context: .
       dockerfile: infra/docker/busi-api/Dockerfile
@@ -105,16 +127,7 @@ services:
     depends_on: *dependencies
     environment:
       <<: *connections
-      MODEL_CONFIG_PATH: ${MODEL_CONFIG_PATH:-/app/artifacts/local-inference/serving/config.json}
-      MODEL_PATH: ${MODEL_PATH:-}
-      MODEL_VERSION: ${MODEL_VERSION:-}
-    volumes:
-      - type: bind
-        source: ./artifacts/local-inference/serving
-        target: /app/artifacts/local-inference/serving
-        read_only: true
-        bind:
-          create_host_path: false
+    volumes: *model-files
     healthcheck:
       test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=4).close()"]
       interval: 3s

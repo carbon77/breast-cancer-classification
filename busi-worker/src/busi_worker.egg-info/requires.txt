@@ -3,7 +3,6 @@ uvicorn>=0.55.0
 busi-messaging
 numpy
 onnx>=1.20
-onnxruntime
 pillow
 python-multipart>=0.0.34
 busi-core

@@ -5,7 +5,13 @@ import json
 from io import BytesIO
 from pathlib import Path
 
-from onnx import TensorProto, helper
+import onnx
+import onnxruntime as ort
+from busi_messaging.triton import ModelEntry
+from busi_worker.heatmap import grad_cam_outputs, rollout_outputs
+from busi_worker.remote import TritonPredictor
+from onnx import ModelProto, TensorProto, helper
+from onnx.utils import Extractor
 from PIL import Image
 
 FIXTURE_CONFIG = Path(__file__).resolve().parent / "fixtures/serving/config.json"
@@ -54,3 +60,57 @@ def grad_cam_config(directory: Path) -> Path:
     config_path = directory / "config.json"
     config_path.write_text(json.dumps(config), encoding="utf-8")
     return config_path
+
+
+def reference_predictor(config_path: Path) -> TritonPredictor:
+    """Use a local ONNX reference session only in test code."""
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    manifest_path = config_path.parent / config["manifest_path"]
+    entry = json.loads(manifest_path.read_text(encoding="utf-8"))
+    graph = onnx.load(manifest_path.parent / entry["model_path"])
+    return reference_predictor_from_graph(entry, graph)
+
+
+def reference_predictor_from_graph(
+    entry: ModelEntry, graph: ModelProto
+) -> TritonPredictor:
+    model = entry["model"]
+    input_name = entry["input_name"]
+    if model in ("baseline", "resnet18", "vit_tiny"):
+        graph = onnx.shape_inference.infer_shapes(graph)
+        if model == "vit_tiny":
+            outputs, grid = rollout_outputs(graph, input_name)
+            entry["heatmap"] = dict(
+                method="attention-rollout", outputs=outputs, grid=grid
+            )
+        else:
+            outputs, weights = grad_cam_outputs(
+                graph, entry["output_name"], len(entry["preprocessing"]["classes"])
+            )
+            entry["heatmap"] = dict(method="grad-cam", outputs=outputs, weights=weights)
+    predictor = TritonPredictor(entry)
+    predictor.session = ort.InferenceSession(
+        graph.SerializeToString(), providers=["CPUExecutionProvider"]
+    )
+    if predictor.heatmap:
+        features = Extractor(graph).extract_model([input_name], outputs)
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = 2
+        feature_session = ort.InferenceSession(
+            features.SerializeToString(),
+            sess_options=options,
+            providers=["CPUExecutionProvider"],
+        )
+        main_run = predictor.session.run
+
+        def run(names, values):
+            logits_name = entry["output_name"]
+            if names == [logits_name, *outputs]:
+                return [
+                    *main_run([logits_name], values),
+                    *feature_session.run(outputs, values),
+                ]
+            return main_run(names, values)
+
+        predictor.session.run = run
+    return predictor

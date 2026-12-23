@@ -7,7 +7,6 @@ Requires-Dist: uvicorn>=0.55.0
 Requires-Dist: busi-messaging
 Requires-Dist: numpy
 Requires-Dist: onnx>=1.20
-Requires-Dist: onnxruntime
 Requires-Dist: pillow
 Requires-Dist: python-multipart>=0.0.34
 Requires-Dist: busi-core

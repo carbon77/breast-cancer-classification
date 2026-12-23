@@ -5,7 +5,6 @@
 Подготовьте артефакт и запустите FastAPI и Streamlit из корня проекта.
 
 ```sh
-make prepare-model
 make up
 curl --fail http://127.0.0.1:8000/health
 curl --fail http://127.0.0.1:8000/model-info
@@ -17,10 +16,10 @@ make down
 
 ## Очередь заданий
 
-В Compose `busi-api` принимает HTTP-запросы от внешних интеграций. Streamlit самостоятельно отправляет задания в тот же топик Kafka и получает ответы в собственном топике. Только `busi-worker` загружает модель.
+В Compose `busi-api` принимает HTTP-запросы от внешних интеграций. Streamlit самостоятельно отправляет задания в тот же топик Kafka и получает ответы в собственном топике. Воркер выбирает модель в начале обработки задания и передаёт тензор в Triton.
 [HTTP API](../busi-api/) и [воркер](../busi-worker/) — отдельные Python-проекты. У каждого собственные зависимости, `uv.lock`, Dockerfile и точка входа FastAPI. Модель, препроцессинг, постпроцессинг и тепловые карты находятся в `busi-worker/src/busi_worker/`. Оба сервиса используют [busi-messaging](../busi-messaging/) для работы с очередями и хранилищем результатов.
 
-Для запуска отдельных процессов из корня репозитория задайте `KAFKA_BOOTSTRAP_SERVERS` и `DATABASE_URL`, доступные с хоста. Воркер также принимает `MODEL_CONFIG_PATH` с путём к конфигурации модели.
+Для запуска отдельных процессов из корня репозитория задайте `KAFKA_BOOTSTRAP_SERVERS` и `DATABASE_URL`, доступные с хоста. API и воркер используют `TRITON_URL` (в Compose `http://triton:8000`) и `TRITON_CATALOG` (в Compose `/models/catalog.json`).
 
 ```sh
 uv run --project busi-api --locked uvicorn busi_api.app:app --port 8000
@@ -90,16 +89,7 @@ dbmate --migrations-dir busi-messaging/migrations --no-dump-schema up
 
 Откат начальной миграции удаляет таблицы заданий и метаданных модели.
 
-## Автономный запуск модели в WSL
-
-Команды запускаются из корня проекта.
-
-```bash
-make prepare-model
-uv run --locked uvicorn busi_api.standalone:app --no-access-log
-```
-
-Команда `make prepare-model` восстанавливает `exports/busi-batch.zip` через DVC и извлекает из него конфигурацию, манифест и ONNX в `artifacts/local-inference/serving/`. Для скачивания используйте [настройки доступа к DVC](../README.md#dvc). Архив содержит модель-кандидат, выбранную по validation.
+## Запрос прогноза
 
 Передайте PNG в поле `file` с помощью `curl`.
 
@@ -107,7 +97,7 @@ uv run --locked uvicorn busi_api.standalone:app --no-access-log
 curl --fail-with-body -F 'file=@scan.png' http://127.0.0.1:8000/api/v1/predict
 ```
 
-Ответ содержит `predicted_class`, `probabilities` и `model_version`. Сервис загружает модель один раз при запуске. Если артефакт отсутствует или не проходит проверку, запуск завершится с ошибкой.
+Ответ содержит `predicted_class`, `probabilities` и `model_version`.
 
 Чтобы получить тепловую карту, добавьте `include_heatmap=true`.
 
@@ -130,78 +120,33 @@ curl --fail-with-body -F 'file=@scan.png' 'http://127.0.0.1:8000/api/v1/predict?
 
 ## Проверка сервиса
 
-В Compose `GET /health` у API проверяет доступность хранилища и соединение с брокером. Воркер начинает обслуживать служебные HTTP-запросы после загрузки модели и подключения потребителя. `GET /model-info` выводит метаданные загруженной версии, классы и признак `heatmap_available`. `GET /metrics` отдаёт метрики в формате Prometheus. В запросе можно передать UUID через `X-Request-ID`. API возвращает этот идентификатор или создаёт свой и добавляет его в JSON-лог вместе с маршрутом, статусом и длительностью.
+В Compose `GET /health` у API проверяет доступность хранилища и соединение с брокером. Воркер начинает обслуживать служебные HTTP-запросы после чтения каталога и подключения к брокеру. `GET /model-info` выводит метаданные выбранной версии, классы и признак `heatmap_available`. `GET /metrics` отдаёт метрики в формате Prometheus. В запросе можно передать UUID через `X-Request-ID`. API возвращает этот идентификатор или создаёт свой и добавляет его в JSON-лог вместе с маршрутом, статусом и длительностью.
 
 [Запуск и проверка стека мониторинга](../docs/observability-plan.md#как-проверить)
 
-Локальная проверка с синтетической ONNX-моделью использует ту же команду, что и CI.
+Проверка работающего стека с синтетическим PNG.
 
 ```sh
 uv run --locked python -m tests.smoke_api
 ```
 
+Для сравнения Compose с исходными ONNX скачайте архивы напрямую через
+`uv run --locked dvc pull exports/*-seed42-*.zip.dvc`. Запустите отдельный стек и выполните
+`uv run --locked python -m tests.verify_triton --api http://127.0.0.1:8000`.
+Проверка по очереди переключает все три модели, сравнивает вероятности и пиксели
+тепловых карт и восстанавливает первоначальный выбор.
+
 ## Настройки и смена модели
 
-| Переменная | Назначение |
-| --- | --- |
-| `MODEL_CONFIG_PATH` | Путь к конфигурации сервинга. По умолчанию используется `artifacts/local-inference/serving/config.json`. |
-| `MODEL_PATH` | Путь к ONNX. По умолчанию используется файл из манифеста. SHA‑256 проверяется в обоих случаях. |
-| `MODEL_VERSION` | Ожидаемая версия при запуске. При несовпадении с манифестом сервис завершает запуск с ошибкой. |
-
-В Compose пути указываются внутри контейнера. Каталог `artifacts/local-inference/serving/` с хоста доступен по пути `/app/artifacts/local-inference/serving/`.
-
-### Версии из ноутбука 03
-
-Скачайте ZIP нужной модели из [03_train_batch_colab.ipynb](../notebooks/03_train_batch_colab.ipynb) и поместите его в `exports/`. Используйте имя файла без `.zip` как `MODEL_RELEASE`. Подставьте имя скачанной версии вместо `VERSION` в командах ниже.
+Структура репозитория моделей и конфигурации Triton хранятся в Git в `infra/triton`. Команда `make up` вызывает `make pull-triton`, чтобы через DVC восстановить из S3 каталог `infra/triton/catalog.json` и три готовых ONNX в каталогах версий. При ручном запуске Compose сначала выполните `make pull-triton`. Triton стартует без загруженных моделей. По первому заданию воркер загружает последнюю выбранную модель, по умолчанию `baseline`. До первого переключения модель задаёт `TRITON_DEFAULT_MODEL`.
 
 ```sh
-make add-model MODEL_RELEASE=VERSION
-make push-model MODEL_RELEASE=VERSION
-git add exports/VERSION.zip.dvc exports/.gitignore
+curl --fail-with-body -X PUT http://localhost:8000/api/v1/models/resnet18/active
+curl --fail http://localhost:8000/model-info
 ```
 
-Закоммитьте DVC-указатель и `.gitignore`, чтобы восстановить версию из другого клона. По умолчанию используется `storage`. Для локального хранилища передайте `DVC_REMOTE=local` при публикации и восстановлении. [Настройка доступа к DVC](../README.md#dvc)
+Доступны `baseline`, `resnet18` и `vit_tiny`. Ручка возвращает метаданные выбранной модели. Во время загрузки новой версии воркеры продолжают работу на прежней. После подтверждения готовности API сохраняет выбор в PostgreSQL и дожидается завершения заданий на старой версии для её выгрузки. При ошибке загрузки API отвечает 503, при неизвестном имени — 404.
 
-```sh
-make pull-model MODEL_RELEASE=VERSION
-make prepare-model MODEL_RELEASE=VERSION
-make switch-model MODEL_RELEASE=VERSION
-```
-
-`pull-model` скачивает ZIP, `prepare-model` скачивает и устанавливает модель, а `switch-model` выполняет всю процедуру и пересоздаёт API и Streamlit в проекте `busi-serving`. Для этих контейнеров `switch-model` использует стандартный путь к конфигурации, ONNX из её манифеста и запрошенную версию. Команда ждёт готовности обоих сервисов. Ошибка скачивания или проверки архива останавливает команду до пересоздания контейнеров. Для отката передайте предыдущую версию в `switch-model`. Сверьте `model_version` в `/model-info` и в результате классификации.
-
-### Ручная установка ZIP
-
-В [02_train_colab.ipynb](../notebooks/02_train_colab.ipynb) выберите `mode=export`, `export_kind=inference` и источник. `selected` берёт итоговую модель из `report`. `run` берёт модель и seed завершённого запуска и помечает манифест как кандидат.
-
-Сохраните ZIP действующей версии для отката. Подготовьте новый экспорт на хосте, пока текущий API обслуживает запросы.
-
-```bash
-uv run --locked python -m busi_worker.prepare_model /path/to/new-export.zip
-```
-
-Для нестандартного пути конфигурации передайте `--config-path`. Команда проверяет манифест, SHA‑256 и пробное предсказание, затем публикует папку версии и атомарно заменяет конфигурацию. Опубликованная версия допускает повторную установку того же артефакта. Если веса или манифест изменились, экспортируйте их под новым идентификатором версии.
-
-Если при запуске заданы `MODEL_PATH` и `MODEL_VERSION`, обновите их для новой версии или уберите переопределения. Для Compose пересоздайте экземпляр API и выполните проверку. При локальном запуске перезапустите Uvicorn с обновлённым окружением.
-
-```bash
-docker compose --project-directory . -p busi-serving -f infra/compose.serving.yaml up -d --force-recreate --wait busi-worker
-curl --fail http://127.0.0.1:8000/health
-curl --fail http://127.0.0.1:8000/model-info
-curl --fail-with-body -F 'file=@scan.png;type=image/png' http://127.0.0.1:8000/api/v1/predict
-```
-
-Сверьте `model_version` в двух последних ответах с выбранным экспортом. Если проверка не прошла, выполните `busi_worker.prepare_model` с предыдущим ZIP, восстановите прежние значения переменных и повторите перезапуск и проверки.
-
-Для локальной проверки артефакта можно напрямую вызвать `BusiPredictor`. Он проверяет манифест и SHA-256 файла ONNX и выполняет пробное предсказание в ONNX Runtime на CPU.
-
-```python
-from PIL import Image
-from busi_worker.inference import BusiPredictor
-
-predictor = BusiPredictor("artifacts/local-inference/serving/config.json")
-with Image.open("scan.png") as image:
-    result = predictor.predict(image)
-```
+Для переключения из командной строки используйте `make switch-model MODEL_NAME=resnet18`.
 
 Маршруты и контракт HTTP описаны в [архитектуре](../docs/architecture.md). Предупреждение об исследовательском назначении и тепловые карты относятся к контракту приложения. Параметры измерений и результаты доступны в [отчёте о производительности](benchmark.md).

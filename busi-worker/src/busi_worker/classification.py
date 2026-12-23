@@ -1,12 +1,20 @@
 from contextlib import ExitStack
 
+from fastapi import UploadFile
 from opentelemetry import trace
 
 from busi import telemetry
+from busi_worker.metrics import ModelMetrics
+from busi_worker.remote import PredictionResult, TritonPredictor
 from busi_worker.uploads import open_uploaded_png
 
 
-def classify(file, include_heatmap, predictor, metrics):
+def classify(
+    file: UploadFile,
+    include_heatmap: bool,
+    predictor: TritonPredictor,
+    metrics: ModelMetrics,
+) -> PredictionResult:
     with ExitStack() as stack:
         with telemetry.model_span("png.decode", "invalid_upload"):
             image = stack.enter_context(open_uploaded_png(file))

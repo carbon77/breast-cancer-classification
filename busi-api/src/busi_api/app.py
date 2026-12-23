@@ -3,9 +3,13 @@
 import asyncio
 import json
 import os
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import TypedDict
 from uuid import UUID, uuid4
 
+from aiokafka import AIOKafkaProducer
+from asyncpg import Pool
 from busi_messaging.broker import (
     API_REPLIES,
     JOBS,
@@ -14,7 +18,16 @@ from busi_messaging.broker import (
     reply_reader,
     resources,
 )
-from busi_messaging.database import fingerprint, get_model, get_result, register
+from busi_messaging.database import fingerprint, get_result, register
+from busi_messaging.queries import query_resolver
+from busi_messaging.triton import (
+    ModelEntry,
+    ModelMetadata,
+    active,
+    catalog,
+    metadata,
+    switch,
+)
 from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
 
@@ -24,10 +37,17 @@ from busi_api.metrics import PREDICT_PATH, ApiMetrics, metrics
 from busi_api.middleware import internal_server_error, log_request
 
 
+class LifespanState(TypedDict):
+    pool: Pool
+    writer: AIOKafkaProducer
+    models: dict[str, ModelEntry]
+
+
 @asynccontextmanager
-async def lifespan(app):
+async def lifespan(_app: FastAPI) -> AsyncIterator[LifespanState]:
+    models = catalog()
     async with resources() as (pool, writer):
-        yield dict(pool=pool, writer=writer)
+        yield LifespanState(pool=pool, writer=writer, models=models)
 
 
 app = FastAPI(title="busi-api", lifespan=lifespan)
@@ -38,22 +58,25 @@ app.get("/metrics")(metrics)
 
 
 @app.get("/health")
-async def health(request: Request):
-    await request.state.pool.fetchval("SELECT 1")
+async def health(request: Request) -> dict[str, str]:
+    await request.state.pool.fetchval(query_resolver.resolve("ping"))
     await request.state.writer.partitions_for(JOBS)
     return {"status": "ok"}
 
 
 @app.get("/model-info")
-async def model_info(request: Request):
-    payload = await get_model(request.state.pool)
-    if not payload:
-        raise HTTPException(503, "Модель ещё не загружена.")
-    return json.loads(payload)
+async def model_info(request: Request) -> ModelMetadata:
+    return metadata(request.state.models[await active(request.state.pool)])
+
+
+@app.put("/api/v1/models/{name}/active")
+async def select_model(name: str, request: Request) -> ModelMetadata:
+    async with request.state.pool.acquire() as db:
+        return await switch(db, request.state.models, name)
 
 
 @app.get("/api/v1/results/{job}")
-async def result(job: UUID, request: Request):
+async def result(job: UUID, request: Request) -> JSONResponse:
     row = await get_result(request.state.pool, API_REPLIES, job)
     if row is None:
         raise HTTPException(404, "Задание не найдено.")
@@ -66,7 +89,9 @@ async def result(job: UUID, request: Request):
 
 
 @app.post(PREDICT_PATH, max_body_size=MAX_REQUEST_BYTES)
-async def predict(request: Request, file: UploadFile, include_heatmap: bool = False):
+async def predict(
+    request: Request, file: UploadFile, include_heatmap: bool = False
+) -> JSONResponse:
     try:
         job = (
             UUID(request.headers["X-Job-ID"])

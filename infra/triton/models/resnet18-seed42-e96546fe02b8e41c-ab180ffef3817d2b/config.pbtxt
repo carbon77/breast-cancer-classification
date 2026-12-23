@@ -1,0 +1,4 @@
+name: "resnet18-seed42-e96546fe02b8e41c-ab180ffef3817d2b"
+backend: "onnxruntime"
+max_batch_size: 0
+instance_group [{ kind: KIND_CPU count: 1 }]
