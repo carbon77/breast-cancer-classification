@@ -1,0 +1,6 @@
+outs:
+- md5: 574490b66af6ac664059e894063afa6d
+  size: 79615
+  isexec: true
+  hash: md5
+  path: catalog.json

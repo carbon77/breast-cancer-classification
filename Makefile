@@ -40,7 +40,7 @@ help:
 	@$(info   push-model     Publish the selected release to DVC. Set MODEL_RELEASE)
 	@$(info   pull-model     Restore the selected release from DVC. Set MODEL_RELEASE)
 	@$(info   prepare-model  Restore and install MODEL_RELEASE or the original batch ZIP)
-	@$(info   pull-triton    Restore the three ONNX models into the Triton repository)
+	@$(info   pull-triton    Restore the model catalog and ONNX files into the Triton repository)
 	@$(info   switch-model   Select MODEL_NAME in Triton through the running API)
 	@$(info   Set DVC_REMOTE=local to use the local DVC remote)
 	@$(info )
@@ -111,7 +111,7 @@ prepare-model:
 	$(RUN) dvc pull $(DVC_REMOTE_OPTION) "$(MODEL_ARCHIVE).dvc"
 	$(RUN) python -m busi_worker.prepare_model "$(MODEL_ARCHIVE)" $(if $(strip $(MODEL_RELEASE)),--expected-version "$(MODEL_RELEASE)")
 
-TRITON_POINTERS := $(wildcard infra/triton/models/*/1/model.onnx.dvc)
+TRITON_POINTERS := infra/triton/catalog.json.dvc $(wildcard infra/triton/models/*/1/model.onnx.dvc)
 .PHONY: pull-triton
 pull-triton:
 	$(RUN) dvc pull $(DVC_REMOTE_OPTION) $(TRITON_POINTERS)

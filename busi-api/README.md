@@ -137,7 +137,7 @@ uv run --locked python -m tests.smoke_api
 
 ## Настройки и смена модели
 
-Структура репозитория моделей, конфигурации Triton и каталог версий хранятся в `infra/triton`. Команда `make up` вызывает `make pull-triton`, чтобы восстановить три готовых ONNX из S3 прямо в каталоги версий. При ручном запуске Compose сначала выполните `make pull-triton`. Triton стартует без загруженных моделей. По первому заданию воркер загружает последнюю выбранную модель, по умолчанию `baseline`. До первого переключения модель задаёт `TRITON_DEFAULT_MODEL`.
+Структура репозитория моделей и конфигурации Triton хранятся в Git в `infra/triton`. Команда `make up` вызывает `make pull-triton`, чтобы через DVC восстановить из S3 каталог `infra/triton/catalog.json` и три готовых ONNX в каталогах версий. При ручном запуске Compose сначала выполните `make pull-triton`. Triton стартует без загруженных моделей. По первому заданию воркер загружает последнюю выбранную модель, по умолчанию `baseline`. До первого переключения модель задаёт `TRITON_DEFAULT_MODEL`.
 
 ```sh
 curl --fail-with-body -X PUT http://localhost:8000/api/v1/models/resnet18/active
