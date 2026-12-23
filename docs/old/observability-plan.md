@@ -37,7 +37,7 @@ Macro-F1 и Recall `malignant` остаются в отчётах MLflow по р
 
 ## Как проверить
 
-Подготовьте артефакт модели по [инструкции запуска API](../busi-api/README.md#запуск-через-docker-compose). Для проверки используйте открытые снимки BUSI. Выполните команды из корня проекта.
+Подготовьте артефакт модели по [инструкции запуска API](../../busi-api/README.md#запуск-через-docker-compose). Для проверки используйте открытые снимки BUSI. Выполните команды из корня проекта.
 
 ```powershell
 docker compose --project-directory . -p busi-serving -f infra/compose.serving.yaml -f infra/compose.observability.yaml config --quiet

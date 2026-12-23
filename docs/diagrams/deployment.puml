@@ -1,5 +1,6 @@
 @startuml
 !pragma layout smetana
+skinparam linetype polyline
 actor "Браузер" as B
 actor "HTTP-клиент" as C
 actor "Kafka-клиент" as E
@@ -11,6 +12,14 @@ node "busi-worker\nгруппа busi-workers\n:8000 health / metrics" as W
 node "triton\nHTTP :8000 · CPU" as T
 database "results-db\nPostgreSQL :5432" as D
 artifact "Каталог моделей\nONNX + метаданные" as M
+package "Профиль наблюдаемости" {
+node "Grafana :3000" as G
+node "Prometheus :9090" as P
+node "Tempo :3200" as O
+node "Alertmanager :9093" as AM
+node "blackbox-exporter :9115" as BB
+node "kafka-exporter :9308" as KE
+}
 }
 B --> F : HTTP 127.0.0.1:8501
 C --> A : HTTP 127.0.0.1:8000
@@ -24,4 +33,18 @@ W --> D : SQL :5432
 W --> T : HTTP :8000
 T --> M : чтение
 
+B --> G : 127.0.0.1:3000
+G --> P : запросы :9090
+G --> O : трассы :3200
+P --> AM : алерты :9093
+P --> A : /metrics :8000
+P --> W : /metrics :8000
+P --> KE : /metrics :9308
+KE --> K : lag :29092
+P --> BB : /probe :9115
+BB --> A : /health :8000
+BB --> F : /_stcore/health :8501
+F --> O : OTLP :4318
+A --> O : OTLP :4318
+W --> O : OTLP :4318
 @enduml

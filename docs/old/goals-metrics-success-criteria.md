@@ -3,7 +3,7 @@
 **Связанный тикет:** `UNI-32`
 **Статус:** критерии выбора и проверки прототипа. Первые результаты доступны в [плане экспериментов](baseline-experiment-plan.md#результаты-на-общем-test-для-seed-42).
 
-Документ дополняет [ML Design Doc](ml-design-doc.md). План экспериментов и единый split описаны в [baseline-experiment-plan.md](baseline-experiment-plan.md).
+Документ дополняет [ML Design Doc](../ml-design-doc.md). План экспериментов и единый split описаны в [baseline-experiment-plan.md](baseline-experiment-plan.md).
 
 ## 1. Цели и анти-цели
 
